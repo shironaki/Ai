@@ -72,7 +72,7 @@ import { createHabits, parseHabit, streakOf } from "./habits.js";
 import { createKeepsakes, eventFor, eventNow, missedEvents, ownThings, catGift, giftsShown, captionOf, dayNumber as dayNo, dayOf, GIFTS, GIFT_EVERY_MS, MILESTONES, KEEPSAKE_KEY } from "./keepsake.js";
 import { createRoom, parseRoom, catFits, itemsFor, feastsOf, lootOf, herKey, catState, plantState, seedOf as roomSeed, ITEMS as ROOM_ITEMS, ROOM_KEY, MEAL_MIN, ROOM_OOPS_KEY, OOPS_KEEP, OOPS_EVERY_MS, tidyNote, ROOM_RECENT_KEY, RECENT_MAX, sceneByKey, herPose, catPose, catAfter, colourHex,
   skyOfCode, randomSky, sceneLook, nominative, CAT_STILL, HER_CALM, FRESH_MS as ROOM_FRESH_MS, readingNow, musicNow, MUSIC_MS, lightAt, windowTag, WEARS as ROOM_WEARS, wearNow, BREWS, brewOf, QUIET_MS, quietLeft,
-  READ_MS, TEA_WARM_MS, EPISODES, dayPlan, stageAt, stepAt, dressFor, CAT_STEP_MS, airNow, WOKE_MS, wokeNow, BED_SPAN } from "./room.js";
+  READ_MS, TEA_WARM_MS, EPISODES, dayPlan, stageAt, stepAt, dressFor, CAT_STEP_MS, airNow, WOKE_MS, wokeNow, BED_SPAN, bedMinute } from "./room.js";
 import { createRoomDoor } from "./roomdoor.js";
 import { detectFact, selfStatement, factTag, offerText, OFFER_KEY, OFFER_TTL_MS } from "./offers.js";
 import { createTaught, parseTeach, beforeOf, clearsShownList } from "./taught.js";
@@ -141,10 +141,11 @@ export function rightsFrames(facts = null) {
  * С 0.21.0 сердце говорит о новой сборке само — первым же сообщением; с 0.22.0
  * — сразу после публикации, не дожидаясь, пока ей кто-нибудь напишет.
  */
-export const BUILD = "0.72.3";
+export const BUILD = "0.72.4";
 
 /** Что изменилось в этой сборке — словами для владельца, не списком коммитов. */
 export const RELEASE_NOTES = Object.freeze([
+  "0.72.4 — «спокойной ночи в 0:30» теперь ночь, а не полвторого пополудни: названный час за полночь понимается как следует, и я ложусь в него, а не в одиннадцать",
   "0.72.3 — худи перерисован спрайтами, а не картинками с фоном: чистая фигура на зелёном, позы один в один с курткой — сижу в кресле с книгой, лежу под пледом на ковре, присела у миски и корм сыплется в неё, с метёлкой и книгами; чужой мебели в картинке больше нет, модули полегчали вдвое",
   "0.72.2 — худи оформлен в точном стиле остальных нарядов: вертикальный портрет, аниме, подробная иллюстрация — как у куртки, свитера и пижамы; все десять картинок по канону Аи",
   "0.72.1 — худи перерисован по канону Аи (чёрные волосы с чёлкой, алые глаза, чокер, красный топ): раньше промпты были общими, и приходила обычная девушка. Спрайты согласованы со стилем остальных нарядов",
@@ -1971,7 +1972,9 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
       const set = greetSettings(saved);
       // Ложится в час своего «спокойной ночи» ему (0.63.0, хвост 209): пожелала — и спать. Час вне вечера (раньше
       // половины десятого или позже без десяти полночь) или привет на ночь выключен — как раньше, в одиннадцать.
-      if (!set.nightOff) { const [hh, mm] = set.night.split(":").map(Number), bed = hh * 60 + mm; if (bed >= BED_SPAN[0] && bed <= BED_SPAN[1]) turn.bed = bed; }
+      // За полночь (0.72.4, хвост): «спокойной ночи в 0:30» — это 24*60+30, и она ложится после полуночи, как просили;
+      // предел — шесть утра, дальше это уже утро, а не вечер.
+      if (!set.nightOff) { const [hh, mm] = set.night.split(":").map(Number), bed = bedMinute(hh, mm); if (bed >= BED_SPAN[0] && bed <= BED_SPAN[1] + 12 * 60) turn.bed = bed; }
       if (set.morningOff) return null;
       const zone = zoneOf(turn), day = localParts(now(), zone);
       const lat = Number(saved.spot?.lat), lon = Number(saved.spot?.lon);
