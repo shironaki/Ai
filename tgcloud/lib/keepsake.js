@@ -99,6 +99,8 @@ export function catGift(day) {
 // ── альбом ───────────────────────────────────────────────────────────────────
 export const KEEPSAKE_KEY = (userId) => `heart:keepsake:${userId}`;
 export const KEEPSAKE_MAX = 60;
+/** Сколько номеров действий помнить: столько же, сколько комната помнит своих (`room.js`, `IDS_MAX`). */
+export const IDS_MAX = 48;
 /** Снимков на память — не больше восьми и не чаще раза в десять минут. */
 export const SNAP_MAX = 8;
 export const SNAP_EVERY_MS = 10 * 60_000;
@@ -139,6 +141,8 @@ export function createKeepsakes({ store = null, now = () => Date.now() } = {}) {
   const shaped = (saved) => ({
     items: (Array.isArray(saved?.items) ? saved.items : []).filter(item => item && typeof item === "object" && KINDS.includes(item.k)).slice(-KEEPSAKE_MAX),
     gift: Number(saved?.gift) > 0 ? Number(saved.gift) : 0, snap: Number(saved?.snap) > 0 ? Number(saved.snap) : 0,
+    // Номера действий очереди приложения (0.72.5, хвост): под тем же номером второй подарок или снимок не дарится.
+    ids: (Array.isArray(saved?.ids) ? saved.ids : []).filter(item => typeof item === "string").slice(-IDS_MAX),
   });
   /** Одна и та же запись — не дважды: «первый чай» — один навсегда, событие — одно на свой день, снимок — по времени. */
   const idOf = (item) => (item.k === "first" || item.k === "date" ? `${item.k}:${item.key}` : item.k === "snap" || item.k === "gift" ? `${item.k}:${item.key ?? ""}:${item.at}` : `${item.k}:${item.key ?? ""}:${item.day ?? ""}`);
@@ -148,6 +152,12 @@ export function createKeepsakes({ store = null, now = () => Date.now() } = {}) {
     for (let index = 0; list.length > KEEPSAKE_MAX && index < list.length;) { if (list[index].k === "first" || list[index].k === "date") index += 1; else list.splice(index, 1); }
     return list.slice(-KEEPSAKE_MAX);
   };
+  /**
+   * Уже был этот номер действия? (0.72.5, хвост.) `repeat` — повтор пачки после чистки записи синхронизации: номер
+   * помнит сам альбом, как комната помнит номера своих нажатий (`act` в `room.js`). `next` — альбом с записанным
+   * номером; `null` — номер уже был, менять нечего.
+   */
+  const remembered = (album, id) => (id && album.ids.includes(id) ? { repeat: true, next: null } : { repeat: false, next: { ...album, ids: id ? [...album.ids, id].slice(-IDS_MAX) : album.ids } });
 
   /** Альбом человека. `lost` — память не ответила: это не «пустой альбом», и писать поверх нельзя. */
   async function read(userId) {
@@ -185,32 +195,45 @@ export function createKeepsakes({ store = null, now = () => Date.now() } = {}) {
     });
     return { added: done.saved ? added : [], saved: done.saved, ...(done.lost ? { lost: true } : {}) };
   }
-  /** Подарок: не чаще раза в неделю. `early` — рано, `left` — сколько миллисекунд ждать. */
-  async function gift(userId, kind, { day = "" } = {}) {
+  /**
+   * Подарок: не чаще раза в неделю. `early` — рано, `left` — сколько миллисекунд ждать.
+   * `id` (0.72.5, хвост): номер действия из очереди приложения. Под тем же номером второй подарок не дарят, даже если
+   * неделя прошла, — иначе повтор пачки после чистки записи синхронизации дарил бы снова. `repeat` — это был повтор.
+   */
+  async function gift(userId, kind, { day = "", id = "" } = {}) {
     if (!GIFTS.includes(kind)) return { ok: false, code: "unknown" };
-    const at = now();
-    let early = 0, first = false;
+    let early = 0, first = false, repeat = false;
     const done = await amend(userId, (album) => {
+      const seen = remembered(album, id);
+      if (seen.repeat) { repeat = true; return null; }
+      const at = now();
       early = album.gift > 0 && at - album.gift < GIFT_EVERY_MS ? GIFT_EVERY_MS - (at - album.gift) : 0;
-      if (early) return null;
+      if (early) return seen.next;
       first = !album.items.some(item => item.k === "gift");
-      return { ...album, gift: at, items: trimmed([...album.items, { k: "gift", key: kind, day, at }, ...(first ? [{ k: "first", key: "gift", day, at }] : [])]) };
+      return { ...seen.next, gift: at, items: trimmed([...album.items, { k: "gift", key: kind, day, at }, ...(first ? [{ k: "first", key: "gift", day, at }] : [])]) };
     });
+    if (repeat) return { ok: true, early: false, repeat: true, album: done.album };
     if (done.lost || (!early && !done.saved)) return { ok: false, code: "storage" };
     return early ? { ok: true, early: true, left: early, album: done.album } : { ok: true, early: false, first, album: done.album };
   }
-  /** Снимок на память: `view` — комната в эту минуту (её собирает сердце, не страница), `line` — её слова. */
-  async function snap(userId, view, line, { day = "" } = {}) {
-    const at = now();
-    let early = false;
-    const item = { k: "snap", key: "", day, at, view, line: text(line, 240) };
+  /**
+   * Снимок на память: `view` — комната в эту минуту (её собирает сердце, не страница), `line` — её слова.
+   * `id` (0.72.5, хвост): под тем же номером действия второй снимок не делают — повтор пачки безопасен.
+   */
+  async function snap(userId, view, line, { day = "", id = "" } = {}) {
+    let early = false, item = null, repeat = false;
     const done = await amend(userId, (album) => {
+      const seen = remembered(album, id);
+      if (seen.repeat) { repeat = true; return null; }
+      const at = now();
       early = album.snap > 0 && at - album.snap < SNAP_EVERY_MS;
-      if (early) return null;
+      if (early) return seen.next;
+      item = { k: "snap", key: "", day, at, view, line: text(line, 240) };
       const snaps = album.items.filter(entry => entry.k === "snap"), drop = snaps.length >= SNAP_MAX ? snaps[0] : null;
       const first = !snaps.length && !album.items.some(entry => entry.k === "first" && entry.key === "snap");
-      return { ...album, snap: at, items: trimmed([...album.items.filter(entry => entry !== drop), item, ...(first ? [{ k: "first", key: "snap", day, at }] : [])]) };
+      return { ...seen.next, snap: at, items: trimmed([...album.items.filter(entry => entry !== drop), item, ...(first ? [{ k: "first", key: "snap", day, at }] : [])]) };
     });
+    if (repeat) return { ok: true, early: false, repeat: true, album: done.album };
     if (done.lost || (!early && !done.saved)) return { ok: false, code: "storage" };
     return early ? { ok: true, early: true, album: done.album } : { ok: true, early: false, item, album: done.album };
   }

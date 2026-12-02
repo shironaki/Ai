@@ -498,9 +498,11 @@ export function createRoomDoor(deps) {
         // раза в неделю. Подарок — забота дня, как чай: в отношения идёт раз в день.
         const kind = String(input?.kind ?? "");
         if (!GIFTS.includes(kind)) return refuse("unknown", "Такого подарка у меня в списке нет.");
-        const done = await keepsakes.gift(userId, kind, { day: today });
+        const done = await keepsakes.gift(userId, kind, { day: today, id: once.id });
         if (!done.ok) return refuse("storage", NOT_KEPT);
         const wait = Math.ceil((done.left ?? 0) / 86_400_000);
+        // Повтор того же номера действия (0.72.5, хвост): подарок уже подарен — второй раз не дарим и не считаем заново.
+        if (done.repeat) return { ok: true, do: op, build: BUILD, taken: false, repeat: true, days: 0, gifts: giftsShown(done.album.items, now()), line: spoken(roomLine(turn, "подарок:уже") || "Этот подарок я уже приняла. Спасибо ещё раз.") };
         if (done.early) return { ok: true, do: op, build: BUILD, taken: false, days: wait, gifts: giftsShown(done.album.items, now()), line: spoken(roomLine(turn, "подарок:рано", { "дней": days(wait) }) || `Подарки — не чаще раза в неделю. Следующий — через ${days(wait)}.`) };
         const raw = roomLine(turn, `подарок:${GIFT_POOL[kind]}`) || "Спасибо. Это останется у меня.";
         await keepThread(turn, `[в комнате] подарил тебе ${GIFT_SAID[kind]}`, raw);
@@ -519,9 +521,10 @@ export function createRoomDoor(deps) {
           her: { key: seen.her.key, pose: seen.her.pose, wear: seen.her.wear }, ...(seen.cat ? { cat: { shape: seen.cat.shape, place: seen.cat.place, key: seen.cat.key } } : {}),
           things: seen.things.map(item => item.key), plant: seen.plant.state, lamp: seen.lamp, dark: seen.dark, open: seen.open, fed: seen.done.feed > 0 || seen.bowl === "full", tea: seen.done.tea > 0, own: seen.own, gifts: seen.gifts,
         };
-        const done = await keepsakes.snap(userId, view, seen.her.line, { day: today });
+        const done = await keepsakes.snap(userId, view, seen.her.line, { day: today, id: once.id });
         if (!done.ok) return refuse("storage", NOT_KEPT);
-        return { ok: true, do: op, build: BUILD, taken: !done.early, line: spoken(roomLine(turn, done.early ? "снимок:рано" : "снимок") || (done.early ? "Снимок уже есть — следующий чуть позже." : "Запомнила этот момент.")) };
+        const snapLine = done.repeat ? roomLine(turn, "снимок:уже") || "Этот момент я уже запомнила." : done.early ? roomLine(turn, "снимок:рано") || "Снимок уже есть — следующий чуть позже." : roomLine(turn, "снимок") || "Запомнила этот момент.";
+        return { ok: true, do: op, build: BUILD, taken: !done.early && !done.repeat, ...(done.repeat ? { repeat: true } : {}), line: spoken(snapLine) };
       }
       if (op === "photo") {
         // Снимок картинкой в чат (идея 165, 0.62.0). Рисовать сердце не умеет — комнату этой минуты рисует страница

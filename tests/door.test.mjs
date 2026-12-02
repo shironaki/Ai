@@ -959,6 +959,7 @@ test("личное сообщение не уходит: режим общени
 // Запрос владельца — `docs/SYNC-CONTRACT.md` в репозитории приложения; договор сердца — `docs/DOOR.md`, раздел 14.
 const { DOOR_SYNC, DOOR_SYNC_DO, DOOR_SYNC_EVENTS, DOOR_SYNC_IN_MAX, DOOR_IN_MAX, DOOR_SYNC_KEEP, DOOR_SYNC_DEVICES, DOOR_SYNC_KEY, DOOR_SYNC_LATER, DOOR_SYNC_PENDING_MS } = await import("../tgcloud/lib/bridge.js");
 const { ROOM_KEY, IDS_MAX } = await import("../tgcloud/lib/room.js");
+const { KEEPSAKE_KEY } = await import("../tgcloud/lib/keepsake.js");
 const DEVICE = "k3m8p4r2t7v9x5z1";
 const event = (seq, action, input = {}, id = `ev${String(seq).padStart(18, "0")}`) => ({ id, seq, at: clock - 1000, do: action, in: input });
 const batch = (base, events, more = {}) => ({ v: 1, device: DEVICE, base, events, ...more });
@@ -1010,6 +1011,38 @@ test("sync: пачка применяется по порядку к нынеш�
   assert.equal(kept().day, "2026-11-22", "запись комнаты повтор не тронул");
   assert.deepEqual([later.snapshot.done.feed, later.snapshot.done.tea], [0, 0], "в новом дне Байта ещё не кормили — и повтор его не кормил");
   assert.equal(later.cursor, moved.cursor, "комната не менялась — курсор прежний");
+});
+
+test("sync: подарок и снимок помнят номер действия — второй раз за неделю не дарят, а повтор пачки безопасен", async () => {
+  const h = make();
+  // Первая пачка: подарок и снимок применяются.
+  const first = (await syncing(h, batch(null, [event(1, "gift", { kind: "flower" }), event(2, "snap")]))).result;
+  assert.deepEqual([first.ack, first.rejected], [[event(1, "gift").id, event(2, "snap").id], []]);
+  const album = () => JSON.parse(sdk().kv.get(KEEPSAKE_KEY(OWNER)) ?? "null");
+  const gifts = () => (album().items ?? []).filter(item => item.k === "gift").length;
+  const snaps = () => (album().items ?? []).filter(item => item.k === "snap").length;
+  assert.deepEqual([gifts(), snaps()], [1, 1]);
+
+  // Отмена записи синхронизации (как после чистки памяти): приложение повторяет ту же пачку с тем же номером.
+  // Номера действий комнаты помнят себя сами — второго подарка и второго снимка быть не должно.
+  sdk().kv.delete(DOOR_SYNC_KEY(OWNER));
+  const replay = (await syncing(h, batch(null, [event(1, "gift", { kind: "flower" }), event(2, "snap")]))).result;
+  assert.deepEqual([replay.ack, replay.rejected, replay.retry], [[event(1, "gift").id, event(2, "snap").id], [], []], "повтор принят");
+  assert.deepEqual([gifts(), snaps()], [1, 1], "второго подарка и второго снимка нет");
+
+  // И настоящая новая пачка с новыми номерами: подарок — рано (раз в неделю), снимок — рано (раз в десять минут).
+  const fresh = (await syncing(h, batch(replay.cursor, [event(3, "gift", { kind: "book" }), event(4, "snap")]))).result;
+  assert.deepEqual([gifts(), snaps()], [1, 1], "рано — значит рано: альбом не вырос");
+  assert.ok([...fresh.ack, ...fresh.rejected.map(item => item.id)].includes(event(3, "gift").id));
+
+  // Главное: срок прошёл (неделя на подарок, десять минут на снимок), а приложение по-прежнему шлёт ТОТ ЖЕ номер
+  // действия — и снова без своей записи синхронизации. Номер действия комнаты — единственное, что осталось;
+  // второго подарка и второго снимка под тем же номером быть не должно.
+  clock += 8 * 86_400_000;
+  sdk().kv.delete(DOOR_SYNC_KEY(OWNER));
+  const late = (await syncing(h, batch(null, [event(1, "gift", { kind: "flower" }), event(2, "snap")]))).result;
+  assert.deepEqual([late.ack, late.rejected, late.retry], [[event(1, "gift").id, event(2, "snap").id], [], []], "повтор после срока принят");
+  assert.deepEqual([gifts(), snaps()], [1, 1], "под тем же номером второго подарка и второго снимка нет");
 });
 
 test("sync: курсор меняется от любой перемены комнаты; устаревший — применить и пометить rebased; чужой и «из будущего» — bad_cursor со свежим снимком", async () => {
