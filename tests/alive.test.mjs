@@ -3062,6 +3062,18 @@ test("0.63.0, хвосты сна (209): ложится в названную м
   assert.deepEqual([from(late, "сон"), from(late, "дрёма"), from(late, "ждёт")], [23 * 60 + 40, 23 * 60 + 10, from(usual, "ждёт")]);
   // Названное за пределами «от половины десятого до без десяти полночь» прижимается к краю: день должен сложиться.
   assert.deepEqual([from(room.dayPlan(TODAY, { bed: 20 * 60 }), "сон"), from(room.dayPlan(TODAY, { bed: 1439 }), "сон")], [...room.BED_SPAN]);
+  // 0.72.4, хвост: час за полночь — это ночь, а не полвторого пополудни. «в 0:30» — 1470 минут, а не 30.
+  assert.deepEqual([room.bedMinute(0, 30), room.bedMinute(2, 5), room.bedMinute(23, 50)], [1470, 1565, 1430]);
+  // Вечер от ночного часа не уезжает в следующие сутки: «сон», «дрёма» и «ждёт» — как при без десяти полночь,
+  // а день остаётся сложенным (иначе «дрёма» начиналась бы за полночь и длилась отрицательно).
+  assert.deepEqual(
+    ["сон", "дрёма", "ждёт"].map(name => from(room.dayPlan(TODAY, { bed: room.bedMinute(0, 30) }), name)),
+    ["сон", "дрёма", "ждёт"].map(name => from(room.dayPlan(TODAY, { bed: room.BED_SPAN[1] }), name)),
+  );
+  for (const bed of [room.bedMinute(0, 30), room.bedMinute(5, 59)]) {
+    const night = room.dayPlan(TODAY, { bed });
+    assert.ok(night.every(item => item.to > item.from), `за полночь ${bed}: ${JSON.stringify(night)}`);
+  }
   for (const bed of [...room.BED_SPAN, 22 * 60]) for (const wake of [120, 660]) {
     const plan = room.dayPlan(TODAY, { wake, bed });
     assert.ok(plan.every(item => item.to > item.from), `${wake}, ${bed}: ${JSON.stringify(plan)}`);
