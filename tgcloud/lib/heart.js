@@ -141,10 +141,11 @@ export function rightsFrames(facts = null) {
  * С 0.21.0 сердце говорит о новой сборке само — первым же сообщением; с 0.22.0
  * — сразу после публикации, не дожидаясь, пока ей кто-нибудь напишет.
  */
-export const BUILD = "0.72.5";
+export const BUILD = "0.72.6";
 
 /** Что изменилось в этой сборке — словами для владельца, не списком коммитов. */
 export const RELEASE_NOTES = Object.freeze([
+  "0.72.6 — досланный ночью ответ больше не будит меня в комнате: это я сама отвечаю на вопрос, заданный раньше, — «спала, но раз пишут, встаю» в нём остаётся только на настоящее сообщение",
   "0.72.5 — подарок и снимок помнят номер действия: повтор пачки после чистки очереди больше не дарит второй подарок и не делает второй снимок — «этот подарок я уже приняла»",
   "0.72.4 — «спокойной ночи в 0:30» теперь ночь, а не полвторого пополудни: названный час за полночь понимается как следует, и я ложусь в него, а не в одиннадцать",
   "0.72.3 — худи перерисован спрайтами, а не картинками с фоном: чистая фигура на зелёном, позы один в один с курткой — сижу в кресле с книгой, лежу под пледом на ковре, присела у миски и корм сыплется в неё, с метёлкой и книгами; чужой мебели в картинке больше нет, модули полегчали вдвое",
@@ -684,7 +685,9 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
     // Что сказать голосом, если человек говорил голосом (0.69.0): сам ответ, без «проснулась» и без расшифровки.
     const aloud = text;
     // Она спала — ответ начинается с того, что проснулась (0.58.0, сообщение 69): один раз за пробуждение.
-    if (turn.isPrivate === true && turn.message && !turn.app) {
+    // Досылка отложенного (`drain`, 0.72.6, хвост) её не будит: это она сама отвечает на вопрос, а не человек пишет
+    // ей. Иначе «спокойной ночи, ответь утром» отвечалось бы ночью словами «проснулась — слушаю».
+    if (turn.isPrivate === true && turn.message && !turn.app && turn.deferred !== true) {
       const woken = await wakeHer(turn);
       if (woken.line && !woken.told) { woken.told = true; text = `${woken.line}\n\n${text}`; }
     }
@@ -2310,7 +2313,9 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
   async function wakeHer(turn) {
     if (turn.woken) return turn.woken;
     turn.woken = { fresh: false, line: "" };
-    if (!ROOM || !PHRASES || !store.available || turn.dry || turn.app || turn.isPrivate !== true || !turn.message || !(Number(turn.actorId) > 0)) return turn.woken;
+    // Досылка отложенного (`turn.deferred`, `drain`) её не будит (0.72.6, хвост): это она сама отвечает на вопрос,
+    // который человек задал раньше, а не человек пишет ей сейчас. Иначе ночью она «просыпалась бы» от собственных слов.
+    if (!ROOM || !PHRASES || !store.available || turn.dry || turn.app || turn.deferred === true || turn.isPrivate !== true || !turn.message || !(Number(turn.actorId) > 0)) return turn.woken;
     try {
       const minute = minutesNow(turn);
       if (minute >= 11 * 60 && minute < BED_SPAN[0]) return turn.woken;
@@ -6949,6 +6954,9 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
   /** Разговор: всё, что не команда, не настройка, не умение и не намерение. */
   async function talk(turn, prompt, { lateMs = 0, deferred = false, plain = false, avoid = "", room = false } = {}) {
     const { chatId, actorId, ctx, dry } = turn;
+    // Пометка переживёт весь ответ: `herBusy` и `say` по ней узнают, что это досылка, а не человек пишет ей
+    // сейчас (0.72.6). Ставится здесь, а не в `drain`, потому что отложенно говорят ещё две ветки (7481, 7520).
+    if (deferred) turn.deferred = true;
     if (!deferred) await typing(turn);
     const context = dry ? { note: "", lessons: [] } : await contextFor(turn, prompt, { lateMs });
     // Её день (0.48.0): модель знает, чем она занята в эту минуту, — и говорит о себе то же, что видно в комнате.

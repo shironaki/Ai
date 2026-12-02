@@ -475,3 +475,41 @@ test("очередь отложенных вопросов знает грани
   at += DAY + 1;
   assert.deepEqual(await queue.take(), { item: null, dropped: 2 }, "вчерашний вопрос уже не вопрос");
 });
+
+test("отложенный ответ, досланный ночью, её не будит: «проснулась» в нём — только на настоящее сообщение (0.72.6)", async () => {
+  // Она спит: комната на ночь (light "ночь"), запись комнаты уже есть. Настоящее сообщение её будит (`wakeHer`):
+  // к ответу добавляется строка пробуждения, в комнате остаётся отметка `woke`. А досылка очереди — это она сама
+  // отвечает на вопрос, заданный раньше; человек ей сейчас не пишет, и будить себя своими же словами она не должна.
+  // Сами строки пробуждения выбираются из пула, поэтому проверяем не слово, а то, что не меняется: отметку в
+  // комнате и чистый ответ модели без приставки.
+  const at = Date.UTC(2026, 10, 11, 22, 30);
+  const { ROOM_KEY } = await import("../tgcloud/lib/room.js");
+  const { QUEUE_KEY } = await import("../tgcloud/lib/queue.js");
+  // Мини-приложение открывается только в личке со своей подписью: без неё `onRoom` отвечает `code: "auth"`.
+  const app = { initData: JSON.stringify({ user: JSON.stringify({ id: OWNER, first_name: "Хозяин" }) }) };
+  const queueItem = { id: 1, chatId: OWNER, userId: OWNER, messageId: 0, threadId: null, prompt: "расскажи про дождь", note: "", isPrivate: true, name: "Хозяин", at: at - 600_000 };
+  // Комната для слов: строки комнаты (`PHRASES`) и само приложение (`ROOM_APP`) — по умолчанию в фикстуре выключены.
+  const night = () => { reset(); return heart({ ...MODELS, PHRASES: true, ROOM_APP: true }, { now: () => at }); };
+  // Запись комнаты хранится строкой; `null` — комнаты ещё не было.
+  const room = () => { const raw = sdk().kv.get(ROOM_KEY(OWNER)); return raw ? (typeof raw === "string" ? JSON.parse(raw) : raw) : null; };
+
+  // Положительный контроль: человек пишет ночью — она просыпается, и это видно в комнате и в ответе.
+  const lit = night();
+  assert.equal((await lit.onRoom({ do: "look" }, app)).ok, true, "комната открывается: она спит");
+  assert.equal(room()?.woke ?? null, null, "до сообщения отметки пробуждения нет");
+  sdk().fetchQueue.push(says("Не сплю. Ночь — моё время."));
+  await lit.onMessage(message("расскажи что-нибудь про дождь", { id: OWNER }), KEY);
+  const woke = toChat(OWNER).map(item => item.text).join("\n");
+  assert.match(woke, /Не сплю\. Ночь — моё время\./u, "ответ дошёл");
+  assert.notEqual(woke, "Не сплю. Ночь — моё время.", "на настоящее сообщение к ответу добавлена строка пробуждения");
+  assert.ok(room()?.woke, "и отметка пробуждения осталась в комнате");
+
+  // Отрицательный: тот же сон, но её слова досылает очередь — ни приставки, ни отметки.
+  const dark = night();
+  assert.equal((await dark.onRoom({ do: "look" }, app)).ok, true, "она снова спит");
+  sdk().kv.set(QUEUE_KEY, JSON.stringify({ seq: 1, items: [queueItem] }));
+  sdk().fetchQueue.push(says("Дождь стучит по стеклу."));
+  await dark.tick({ ...KEY, tick: true });
+  assert.deepEqual(toChat(OWNER).map(item => item.text), ["Дождь стучит по стеклу."], "отложенный ответ дошёл без приставки");
+  assert.equal(room()?.woke ?? null, null, "досланный ответ её в комнате не будит");
+});
