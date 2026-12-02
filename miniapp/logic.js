@@ -90,6 +90,7 @@ export function viewOf(state) {
     pose: told.her.pose, key: told.her.key || state.her.key, ...(state.her.wear ? { wear: state.her.wear } : {}), beat: true,
   } : {
     pose: beat?.pose ?? state.her.pose, key: state.her.key, ...(state.her.wear ? { wear: state.her.wear } : {}), ...(state.her.face ? { face: state.her.face } : {}),
+    ...(state.her.woke ? { woke: true } : {}),
     ...(beat ? { beat: true } : turn ? { turn } : {}), ...(state.away ? { away: true } : {}),
   };
   const pet = catBeat(state);
@@ -195,7 +196,9 @@ function herOf(raw) {
   return { pose: HER_POSES.includes(raw?.pose) ? raw.pose : "desk", key: text(raw?.key, 16), ...(WEARS.includes(raw?.wear) ? { wear: raw.wear } : {}), beats, beat: 0,
     // 0.48.0. `steady` — её день ведёт сердце: первая реплика — то, что она делает сейчас, и сама страница её дальше
     // не ведёт. `face` — мимика: drowsy — клюёт носом.
-    ...(raw?.steady === true ? { steady: true } : {}), ...(raw?.face === "drowsy" ? { face: "drowsy" } : {}) };
+    ...(raw?.steady === true ? { steady: true } : {}), ...(raw?.face === "drowsy" ? { face: "drowsy" } : {}),
+    // Разбудили (0.72.7, хвост): дальше пометка идёт в `viewOf` → `spritesOf`, и там у неё своя картинка.
+    ...(raw?.woke === true ? { woke: true } : {}) };
 }
 /** Её вещи и подарки из ответа сердца (0.49.0): что из этого стоит в комнате. */
 export const GIFT_KINDS = Object.freeze(["flower", "book", "toy"]);
@@ -631,9 +634,15 @@ const DEMO_CAT = Object.freeze([
   ["walk", "rug", "Байт ходит кругами по ковру и жалуется на жизнь. Миска пуста."],
   ["lie", "bowl", "Байт изображает голодный обморок у миски. Талантливо."],
 ]);
+/** Наряд витрины по часу, как у сердца (`wornNow`); в позах, которых в пижаме нет (игра, дела), — свитер. */
+const DEMO_PAJAMA = new Set(["nap", "awake", "read", "chair", "tired"]);
+// Те же места списком — тест сверяет их с таблицей спрайтов: разойдутся — разойдутся и картинки.
+export const DEMO_PAJAMA_LIST = Object.freeze([...DEMO_PAJAMA]);
+const demoWearOf = (part, pose = "") => (part === "ночь" && DEMO_PAJAMA.has(pose) ? "pajama" : part === "вечер" || part === "ночь" ? "home" : "jacket");
 const DEMO_WARDROBE = Object.freeze({
   home: { leave: "Вечер. Пойду переоденусь в домашнее — я быстро.", back: "Вот так лучше: свитер, наушники — вечер начался." },
   jacket: { leave: "Утро. Переоденусь — и за дела.", back: "Готова. Куртка на плечах — можно начинать день." },
+  pajama: { leave: "Совсем поздно. Пойду надену пижаму — и спать.", back: "Пижама с облаками. Самая мягкая вещь в шкафу." },
 });
 const DEMO_CARE = Object.freeze({
   pet: ["Байт подставил ухо и замурчал. Вас одобрили.", "Байт перевернулся на спину. Это ловушка — но приятная.", { shape: "sit", place: "near" }],
@@ -686,7 +695,7 @@ export function demoLook(hour = 12, params = {}) {
     ...(timed && block[0] === 13 && (hour - 13) * 60 + minute < 25 ? { offer: { id: "витрина", kind: "tea", text: DEMO_OFFER } } : {}),
     clock: { hour, part, ...(PARTS.includes(params.light) ? { light: params.light } : {}), ...(left > 0 ? { left } : {}), ...(Number(params.glow) > 0 ? { lightLeft: Number(params.glow) * 60_000 } : {}) }, greet: DEMO_NOTE, window: sky === "rain" ? DEMO_RAIN[part] : DEMO_WINDOW[sky], sky,
     wardrobe: DEMO_WARDROBE[wearAt(part)],
-    her: { pose: fixed ? params.her : beats[0][0], key: params.key ?? key, line: fixed ? "" : beats[0][1], beats: fixed || params.key ? [] : beats.map(([pose, line]) => ({ pose, line })), ...(steady && !fixed && !params.key ? { steady: true } : {}) },
+    her: { pose: fixed ? params.her : beats[0][0], key: params.key ?? key, line: fixed ? "" : beats[0][1], beats: fixed || params.key ? [] : beats.map(([pose, line]) => ({ pose, line })), wear: demoWearOf(part, fixed ? params.her : beats[0][0]), ...(steady && !fixed && !params.key ? { steady: true } : {}) },
     // Гроза (0.46.0): Байт под пледом, наружу один хвост, — как у сердца (запас «+комната:байт:гроза»).
     cat: sky === "storm" && !params.cat ? { shape: "tail", place: "plaid", key: "шалит", line: "Гром — и Байта как не бывало: из-под пледа торчит один хвост и делает вид, что он ни при чём.", beats: [], still: true }
       : steady && !params.cat && !fixed && !params.key && beats[0][0] === "feed" ? { ...DEMO_MEAL }

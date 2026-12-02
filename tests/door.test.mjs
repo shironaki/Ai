@@ -1280,3 +1280,23 @@ test("sync: договор в docs/DOOR.md (раздел 14) сходится с
   assert.ok(answers.some(item => item.ok === false && item.code === "bad_cursor" && item.retry.length === 1));
   assert.ok(answers.every(item => item.build === BUILD_NOW), "сборка в примерах — нынешняя");
 });
+
+test("дверь: разбудили — она говорит об этом и присылает своё «woke»: у страницы есть картинка разбуженной (0.72.7)", async () => {
+  // Слово в чате ночью подняло её с кровати (0.58.0): она сидит в кресле сонная, и это видно. До 0.72.7 страница об
+  // этом не знала и рисовала «устала в кресле» — та же картинка, что у засидевшейся, хотя проснулась она не от
+  // усталости. Теперь дверь отдаёт `woke: true`, и у страницы своя картинка — `pajama-awake`.
+  const at = Date.UTC(2026, 10, 11, 22, 30);
+  const app = { initData: JSON.stringify({ user: JSON.stringify({ id: OWNER, first_name: "Хозяин" }) }) };
+  reset();
+  const h = heart({ AI_MODELS: ["openai/gpt-oss-120b"], PHRASES: true, ROOM_APP: true }, { now: () => at });
+  const before = await h.onRoom({ do: "look" }, app);
+  assert.deepEqual([before.her.key, before.her.woke ?? null, before.her.wear], ["сон", null, "pajama"], "сначала она спит, в пижаме");
+  sdk().fetchQueue.push({ ok: true, json: async () => ({ choices: [{ message: { content: "М-м… Сейчас." } }] }) });
+  await h.onMessage({ message_id: 9001, chat: { id: OWNER, type: "private" }, from: { id: OWNER, first_name: "Хозяин", is_bot: false }, text: "проснись" }, KEY);
+  const after = await h.onRoom({ do: "look", again: true }, app);
+  assert.deepEqual([after.her.key, after.her.pose, after.her.woke, after.her.wear], ["устала", "chair", true, "pajama"], "разбудили: сидит в кресле, и это сказано");
+  // И страница берёт для неё свою картинку, а не «устала в кресле».
+  const scene = await import("../miniapp/scene.js");
+  assert.deepEqual(scene.spritesOf({ part: after.part, her: after.her }), ["pajama-awake"]);
+  assert.deepEqual(scene.spritesOf({ part: "ночь", her: { key: "устала", pose: "chair", wear: "pajama" } }), ["pajama-tired3", "pajama-tired", "pajama-tired2"], "без пометки — прежние картинки");
+});

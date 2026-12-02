@@ -507,7 +507,7 @@ test("словарь 0.43.0: слова сходятся с картинками
   const names = Object.keys(HER_SPRITES).filter(name => !strides.includes(name)), jackets = names.filter(name => !name.includes("-")), lidded = names.filter(name => SPRITES[name].blink);
   // Числа, которые она называет вслух, — из папки с картинками. Прибавилась картинка — тест напомнит перечитать
   // темы (их список — в шапке блока «СБОРКА 0.44.0» в PHRASES.txt) и назвать новое число здесь.
-  const WORDS = { 2: /две/u, 10: /десят/u, 14: /четырнадцат/u, 15: /пятнадцат/u, 16: /шестнадцат/u, 18: /восемнадцат/u, 19: /девятнадцат/u, 20: /двадцат/u, 24: /двадцат[иь] четыр/u, 30: /[Тт]ридцат/u, 32: /[Тт]ридцать дв/u, 38: /[Тт]ридцать восемь/u, 22: /двадцать дв/u, 44: /[Сс]орок четыре/u, 23: /двадцать три/u, 46: /[Сс]орок шесть/u, 34: /[Тт]ридцать четыре/u, 48: /[Сс]орок восемь/u, 56: /[Пп]ятьдесят шесть/u, 3: /три/u, 36: /[Тт]ридцать шесть/u, 65: /[Шш]естьдесят/u, 4: /четыре/u };
+  const WORDS = { 2: /две/u, 10: /десят/u, 14: /четырнадцат/u, 15: /пятнадцат/u, 16: /шестнадцат/u, 18: /восемнадцат/u, 19: /девятнадцат/u, 20: /двадцат/u, 24: /двадцат[иь] четыр/u, 66: /[Шш]естьдесят шесть/u, 30: /[Тт]ридцат/u, 32: /[Тт]ридцать дв/u, 38: /[Тт]ридцать восемь/u, 22: /двадцать дв/u, 44: /[Сс]орок четыре/u, 23: /двадцать три/u, 46: /[Сс]орок шесть/u, 34: /[Тт]ридцать четыре/u, 48: /[Сс]орок восемь/u, 56: /[Пп]ятьдесят шесть/u, 3: /три/u, 36: /[Тт]ридцать шесть/u, 65: /[Шш]естьдесят/u, 4: /четыре/u };
   const word = (count, what) => { assert.ok(WORDS[count], `${what}: ${count} — этого числа словами здесь нет: перечитать темы о картинках и дописать`); return WORDS[count]; };
   for (const topic of ["сколько у тебя поз", "кто тебя рисует"]) {
     assert.match(said(topic), word(names.length, "картинок"), topic);
@@ -622,8 +622,10 @@ test("она картинкой: у каждого состояния своя �
     // И по кругу (прежнее сердце, без распорядка), и по реплике (`beat`): у реплики картинка одна. «Читает» (0.45.0)
     // есть только у реплики: в круг «уюта» она не входит — там у всех поз в руках кружка.
     // Наряд — по часу (без имени) и названный сердцем (0.70.0: в пижаме нарисовано не всё — остальное она показывает в свитере).
-    for (const part of PARTS) for (const tea of [false, true]) for (const pose of HER_POSES) for (const beat of [false, true]) for (const wear of [null, ...HER_WEARS]) {
-      const worn = wear ? { wear } : {};
+    // `woke` (0.72.7, хвост): разбудили — своя картинка у разбуженной в пижаме (`pajama-awake`). Перебирается
+    // вместе с остальными: каждая картинка кому-то нужна, и эта — тоже.
+    for (const part of PARTS) for (const tea of [false, true]) for (const pose of HER_POSES) for (const beat of [false, true]) for (const wear of [null, ...HER_WEARS]) for (const woke of [false, true]) {
+      const worn = { ...(wear ? { wear } : {}), ...(woke ? { woke: true } : {}) };
       const list = spritesOf({ part, her: { pose, key, beat, ...worn }, tea });
       assert.ok(list.length >= 1 && new Set(list).size === list.length && list.every(item => Object.hasOwn(HER_SPRITES, item)), `${part}/${pose}/${key}: ${list}`);
       assert.ok(!beat || list.length === 1, `${part}/${pose}/${key}: у реплики картинка одна`);
@@ -766,13 +768,16 @@ test("она картинкой: у каждого состояния своя �
   }
   // Каждая картинка встаёт в комнату: на рисунке, с местом нажатия выше полосы с её словами.
   for (const part of PARTS) for (const name of Object.keys(HER_SPRITES).filter(item => HER_SPRITES[item].kind !== "walk")) {
-    const key = Object.keys(MOODS).find(mood => [false, true].some(tea => HER_WEARS.some(wear => spritesOf({ part, her: { pose: "desk", key: mood, wear }, tea }).includes(name))));
+    // `woke` (0.72.7, хвост): разбуженная — своя картинка, и находится она только по этой пометке.
+    const key = Object.keys(MOODS).find(mood => [false, true].some(tea => HER_WEARS.some(wear => [false, true].some(woke => spritesOf({ part, her: { pose: "desk", key: mood, wear, ...(woke ? { woke: true } : {}) }, tea }).includes(name)))));
     // Картинка только у реплики («читает»): её состояние и место — из таблицы реплик (`lookOf`).
     const told = key ? null : Object.keys(MOODS).flatMap(mood => HER_POSES.map(pose => [mood, pose])).find(([mood, pose]) => scene.lookOf(mood, pose) === name.replace(/^(?:home|pajama|hoodie)-/u, ""));
     assert.ok(key || told, name);
-    const wear = name.includes("-") ? name.split("-")[0] : "jacket", tea = Boolean(key) && !spritesOf({ part, her: { pose: "desk", key, wear } }).includes(name);
-    const list = key ? spritesOf({ part, her: { pose: "desk", key, wear }, tea }) : [name];
-    const view = { part, her: key ? { pose: "desk", key, wear, turn: list.indexOf(name) } : { pose: told[1], key: told[0], wear, beat: true }, tea, cat, plant: "wet", things: [...THINGS] };
+    // У своей картинки разбуженной наряд в имени — пижама; счёт позы для неё не нужен: картинка одна.
+    const awake = name === "pajama-awake";
+    const wear = name.includes("-") ? name.split("-")[0] : "jacket", tea = Boolean(key) && !awake && !spritesOf({ part, her: { pose: "desk", key, wear } }).includes(name);
+    const list = key ? spritesOf({ part, her: { pose: "desk", key, wear, ...(awake ? { woke: true } : {}) }, tea }) : [name];
+    const view = { part, her: key ? { pose: "desk", key, wear, ...(awake ? { woke: true } : {}), turn: list.indexOf(name) } : { pose: told[1], key: told[0], wear, beat: true }, tea, cat, plant: "wet", things: [...THINGS] };
     assert.equal(spriteOf(view), name);
     const markup = drawInside(view, PAINTED), zones = zonesOf(markup), her = zones.find(zone => zone.id === "her");
     assert.equal(wellFormed(markup), "", `${part}/${name}`);
@@ -948,6 +953,38 @@ test("страница: ошибки связи — словами; ответ �
   for (const empty of [null, undefined, "", 0]) assert.deepEqual([logic.unwrap(empty).ok, logic.unwrap(empty).code], [false, "empty"]);
 });
 
+test("комната с сердцем: разбудили — пометка доходит до рисунка (0.72.7)", () => {
+  // Сердце присылает `her.woke` (его ставит `herStep`, дверь передаёт) — страница обязана донести это до спрайтов:
+  // `herOf` → состояние → `viewOf` → `spritesOf`. До 0.72.7 `woke` терялся в `herOf`, и картинка не менялась.
+  const state = logic.applyLook(logic.blank(23), { ok: true, clock: { hour: 23, part: "ночь" }, her: { key: "устала", pose: "chair", wear: "pajama", woke: true, steady: true, beats: [] } });
+  assert.equal(state.her.woke, true);
+  assert.deepEqual(logic.viewOf(state).her, { pose: "chair", key: "устала", wear: "pajama", woke: true });
+  assert.deepEqual(spritesOf(logic.viewOf(state)), ["pajama-awake"]);
+  // Без пометки — прежняя картинка усталой в кресле.
+  const calm = logic.applyLook(logic.blank(23), { ok: true, clock: { hour: 23, part: "ночь" }, her: { key: "устала", pose: "chair", wear: "pajama", steady: true, beats: [] } });
+  assert.deepEqual(spritesOf(logic.viewOf(calm)), ["pajama-tired3", "pajama-tired", "pajama-tired2"]);
+});
+
+test("витрина: наряд по часу как у сердца — ночью пижама там, где она нарисована (0.72.7)", async () => {
+  // До 0.72.7 витрина не знала наряда вовсе: в три часа ночи она стояла в свитере, хотя в комнате спит в пижаме с
+  // облаками. Теперь наряд по часу, а пижама — только в тех местах, где она в ней нарисована.
+  const night = logic.demoLook(23), day = logic.demoLook(14), evening = logic.demoLook(20);
+  assert.deepEqual([night.her.wear, evening.her.wear, day.her.wear], ["pajama", "home", "jacket"]);
+  // Список витрины сходится с таблицей спрайтов: каждая пижамная поза — из рисунка, и спящая тоже (её картинка
+  // называется `pajama-sleep`, а поза — `nap`).
+  const drawn = new Set(Object.keys(HER_SPRITES).filter(name => name.startsWith("pajama-") && HER_SPRITES[name].kind !== "walk").map(name => name.slice(7)));
+  const spots = new Set(["chair"]); // место в кресле — пижамные позы tea3, tired3, read
+  assert.deepEqual([...drawn].sort(), ["awake", "read", "sleep", "tea", "tea2", "tea3", "tired", "tired2", "tired3"]);
+  // Место в кресле — пижамные `tea3`, `tired3`, `read`; спящая поза `nap` — это картинка `pajama-sleep`.
+  for (const pose of logic.DEMO_PAJAMA_LIST) assert.ok(drawn.has(pose === "nap" ? "sleep" : pose) || spots.has(pose), pose);
+  // Где в пижаме не нарисована (игра, дела) — свитер, и это видно: спрайты берутся свитерные.
+  const dance = logic.demoLook(23, { her: "dance" });
+  assert.equal(dance.her.wear, "home");
+  assert.ok(spritesOf(logic.viewOf(logic.applyLook(logic.blank(23), dance))).every(name => name.startsWith("home-")));
+  // И спит она ночью в пижаме — той же, что в комнате.
+  assert.deepEqual(spritesOf(logic.viewOf(logic.applyLook(logic.blank(23), night))), ["pajama-sleep"]);
+});
+
 test("витрина: страница, открытая не из Telegram, показывает комнату по часам устройства; забота — понарошку и по тем же правилам", () => {
   for (const hour of [3, 9, 14, 20]) {
     const state = logic.applyLook(logic.blank(hour), logic.demoLook(hour));
@@ -959,7 +996,8 @@ test("витрина: страница, открытая не из Telegram, п�
   }
   // Настройки снимка: час, поза, Байт, вещи, цвет; незнакомое — как обычно.
   const shot = logic.applyLook(logic.blank(12), logic.demoLook(12, { part: "ночь", her: "dance", cat: "curl.pillow.спит", things: "all", lamp: "#7fd0c8", plant: "wet", scene: "0" }));
-  assert.deepEqual(logic.viewOf(shot), { part: "ночь", her: { pose: "dance", key: shot.her.key }, cat: { shape: "curl", place: "pillow", key: "спит" }, plant: "wet", things: [...THINGS], lamp: "#7fd0c8", fed: false, tea: false, moon: 0.3 });
+  // Ночью на витрине она в пижаме (0.72.7) — а поза «танец» в пижаме не нарисована: свитер, как и в комнате.
+  assert.deepEqual(logic.viewOf(shot), { part: "ночь", her: { pose: "dance", key: shot.her.key, wear: "home" }, cat: { shape: "curl", place: "pillow", key: "спит" }, plant: "wet", things: [...THINGS], lamp: "#7fd0c8", fed: false, tea: false, moon: 0.3 });
   // Названная поза — без распорядка: снимок остаётся таким, каким его попросили; Байт, названный в адресе, с места не ходит.
   assert.deepEqual([shot.her.beats, shot.cat.beats, shot.cat.still], [[], [], true]);
   assert.equal(shot.scene, null);
