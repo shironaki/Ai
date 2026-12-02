@@ -182,7 +182,11 @@ export function createRoomDoor(deps) {
         const step = herStep(turn, feel, state, today);
         return {
           key: step.key, pose: step.pose, line: step.line, beats: step.beats, steady: true, left: step.left, stage: step.stage,
-          ...(step.plan ? { plan: step.plan } : {}), ...(step.face ? { face: step.face } : {}), ...(step.event ? { event: step.event } : {}), wear: wearNow(state, now()) ?? wornNow(turn, state, today),
+          ...(step.plan ? { plan: step.plan } : {}), ...(step.face ? { face: step.face } : {}), ...(step.event ? { event: step.event } : {}),
+          // Разбудили (0.72.7, хвост): у разбуженной своя картинка — `pajama-awake`. Без этой пометки страница брала
+          // «устала в кресле» и не знала, что в комнате она не по своей воле, а от чужого слова.
+          ...(step.woke ? { woke: true } : {}),
+          wear: wearNow(state, now()) ?? wornNow(turn, state, today),
         };
       };
       /** Поставила ли её сценка дня: тогда ответ на выбор несёт её заново — как ответ на чай. */

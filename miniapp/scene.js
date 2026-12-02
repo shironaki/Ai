@@ -1915,6 +1915,8 @@ export const HER_SPRITES = Object.freeze({
   "pajama-tired2": { tall: 390, half: 70 },
   "pajama-tired3": { tall: 320, kind: "seat", half: 86, seat: 0.568, head: [0.48, 0.09] },
   "pajama-sleep": { tall: 164, kind: "floor", head: [0.47, 0.3], mark: ["zzz", 0.6, 0.13] },
+  // Разбуженная (0.72.7): посадка как у сидящих поз в пижаме, числа как у `pajama-tea3`.
+  "pajama-awake": { tall: 320, kind: "seat", half: 60, seat: 0.568, head: [0.49, 0.09], blush: false },
   "pajama-walk": { tall: 374, kind: "walk", faces: "left" },
   // Худи (0.72.0, идея 157): тёплый худи вместо куртки днём; те же позы, что в куртке и свитере — те же числа.
   "hoodie-tea": { tall: 390, mark: ["steam", 0.115, 0.228] },
@@ -2039,6 +2041,11 @@ const dressedAs = (wear, base) => [wear, ...(wear === "pajama" ? ["home"] : [])]
 export function spritesOf(view = {}) {
   if (!view?.her) return [];
   const key = Object.hasOwn(SPRITE_OF, view.her.key) ? view.her.key : "уют";
+  // Разбудили (0.72.7): своя картинка есть только в пижаме, в ней она и спит; взят названный наряд, не `wearOf`.
+  if (view.her.woke === true) {
+    const own = [`${wearNamed(view)}-awake`, "pajama-awake"].find(name => Object.hasOwn(HER_SPRITES, name));
+    if (own) return [own];
+  }
   const wear = wearOf(view, key);
   // Распорядок (`beat`): у реплики своя картинка — и только она; что у неё в руках, решает сердце (налили чай — «уют»).
   if (view.her.beat === true) {
