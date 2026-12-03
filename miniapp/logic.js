@@ -119,13 +119,10 @@ export function viewOf(state) {
   };
 }
 /**
- * Жест между делами (0.49.0, сообщение 48: «движения должны зависеть от занятия и настроения», «не постоянно»). Раз в
- * полминуты страница спрашивает, что ей сделать, и на две-три секунды ставит слово на рисунок — остальное делают
- * стили. Что бывает: tilt — наклон головы; nod — кивок; hair — качнулись волосы (чаще при открытом окне); bow —
- * наклонилась; peek — подняла глаза на зрителя (у поз со вторым кадром); look-cat и look-win — посмотрела в сторону
- * Байта и окна (0.51.0: у поз с картинкой взгляда — ещё и глазами); away — отвернулась; huff — зажмурилась и отвернулась, над головой «жилка»; sigh — вздохнула, капля;
- * yawn — клюёт носом, «z z»; smile (0.50.0) — улыбнулась, закрыв глаза (у поз с улыбкой-картинкой; у остальных
- * страница заменяет её наклоном головы). Спит — жестов нет. `count` — который это жест по счёту: они идут по кругу, а не случайно.
+ * Жест между делами (0.49.0, сообщение 48: «движения должны зависеть от занятия и настроения», «не постоянно»).
+ * Раз в полминуты страница спрашивает, что ей сделать, и на две-три секунды ставит слово на рисунок. Жесты:
+ * tilt, nod, hair, stretch, look, lean, peek, look-cat, look-win, away, huff, sigh, yawn, smile (0.50.0 — улыбка
+ * картинкой, у остальных наклон). Спит — жестов нет. `count` — который по счёту: идут по кругу, не случайно.
  */
 export const GESTURES = Object.freeze(["tilt", "nod", "hair", "bow", "peek", "look-cat", "look-win", "away", "huff", "sigh", "yawn", "smile"]);
 export function gestureOf(state, count = 0) {
@@ -644,6 +641,13 @@ const DEMO_WARDROBE = Object.freeze({
   jacket: { leave: "Утро. Переоденусь — и за дела.", back: "Готова. Куртка на плечах — можно начинать день." },
   pajama: { leave: "Совсем поздно. Пойду надену пижаму — и спать.", back: "Пижама с облаками. Самая мягкая вещь в шкафу." },
 });
+/** Разбудили (0.72.8): сонные слова, как «+комната:…:сон» у сердца. */
+const DEMO_WOKE_PAT = "…Мм. Я спала. Гладьте, раз будили.";
+const DEMO_WOKE_CARE = Object.freeze({
+  tea: "…Утром. Ночью я сплю.", pet: "…Байт спит. И я спала. …Ладно.",
+  play: "…Ночью? Байт спит. И я. Утром — с радостью.",
+  any: "…Мм. Я сплю. Утром — и чай, и разговоры.",
+});
 const DEMO_CARE = Object.freeze({
   pet: ["Байт подставил ухо и замурчал. Вас одобрили.", "Байт перевернулся на спину. Это ловушка — но приятная.", { shape: "sit", place: "near" }],
   feed: ["Миска полна, Байт счастлив.", "Он уже ел. Смотрит честными глазами — не верьте.", { shape: "eat", place: "bowl" }],
@@ -711,7 +715,10 @@ export function demoLook(hour = 12, params = {}) {
 }
 /** Ответ на заботу для витрины: те же поля, что у сердца. */
 export function demoCare(state, op, kind = "") {
-  const [usual, again, moved] = DEMO_CARE[op] ?? ["", "", null];
+  // Спит (0.72.8): забота будит — слова сонные; чай, корм и вода при ней (у сердца забота тоже считается).
+  const asleep = state.her?.key === "сон";
+  const woke = asleep && op !== "feed" && op !== "water" ? DEMO_WOKE_CARE[op] ?? DEMO_WOKE_CARE.any : "";
+  const [usual, again, moved] = (woke ? [woke, woke, null] : DEMO_CARE[op] ?? ["", "", null]);
   // Чай выбрали у чайника (0.48.0): первая кружка — словами этого чая.
   const poured = op === "tea" ? (BREWS.includes(kind) ? kind : state.brew || BREWS[0]) : "", first = DEMO_TEA[poured] ?? usual;
   const before = count(state.done?.[op]);
@@ -867,6 +874,8 @@ export function applyPhoto(state, result) {
   return /^(?:empty|big|bad_image|no_send|picture)$/u.test(code) ? { ...told, retry: false, down: false } : code === "send" ? { ...told, retry: true, down: false } : told;
 }
 export function demoPat(state) {
+  // Спит (0.72.8) — просыпается, как у сердца: раньше витрина гладила спящую и получала дневной ответ.
+  if (state.her?.key === "сон") return { ok: true, do: "pat", build: "", line: DEMO_WOKE_PAT, again: false, counted: false, woke: true };
   return { ok: true, do: "pat", build: "", line: state.patted ? "Ещё? Я не против. Только Байту не говорите: он считает, что гладить положено его." : "…Так можно было? Ладно. Мне нравится.", again: state.patted === true, counted: false };
 }
 export function demoPick(state, pick) {

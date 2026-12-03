@@ -507,7 +507,7 @@ test("словарь 0.43.0: слова сходятся с картинками
   const names = Object.keys(HER_SPRITES).filter(name => !strides.includes(name)), jackets = names.filter(name => !name.includes("-")), lidded = names.filter(name => SPRITES[name].blink);
   // Числа, которые она называет вслух, — из папки с картинками. Прибавилась картинка — тест напомнит перечитать
   // темы (их список — в шапке блока «СБОРКА 0.44.0» в PHRASES.txt) и назвать новое число здесь.
-  const WORDS = { 2: /две/u, 10: /десят/u, 14: /четырнадцат/u, 15: /пятнадцат/u, 16: /шестнадцат/u, 18: /восемнадцат/u, 19: /девятнадцат/u, 20: /двадцат/u, 24: /двадцат[иь] четыр/u, 66: /[Шш]естьдесят шесть/u, 30: /[Тт]ридцат/u, 32: /[Тт]ридцать дв/u, 38: /[Тт]ридцать восемь/u, 22: /двадцать дв/u, 44: /[Сс]орок четыре/u, 23: /двадцать три/u, 46: /[Сс]орок шесть/u, 34: /[Тт]ридцать четыре/u, 48: /[Сс]орок восемь/u, 56: /[Пп]ятьдесят шесть/u, 3: /три/u, 36: /[Тт]ридцать шесть/u, 65: /[Шш]естьдесят/u, 4: /четыре/u };
+  const WORDS = { 2: /две/u, 10: /десят/u, 14: /четырнадцат/u, 15: /пятнадцат/u, 16: /шестнадцат/u, 18: /восемнадцат/u, 19: /девятнадцат/u, 20: /двадцат/u, 24: /двадцат[иь] четыр/u, 66: /[Шш]естьдесят шесть/u, 30: /[Тт]ридцат/u, 32: /[Тт]ридцать дв/u, 38: /[Тт]ридцать восемь/u, 22: /двадцать дв/u, 44: /[Сс]орок четыре/u, 23: /двадцать три/u, 46: /[Сс]орок шесть/u, 34: /[Тт]ридцать четыре/u, 48: /[Сс]орок восемь/u, 56: /[Пп]ятьдесят шесть/u, 3: /три/u, 36: /[Тт]ридцать шесть/u, 37: /[Тт]ридцать семь/u, 65: /[Шш]естьдесят/u, 4: /четыре/u };
   const word = (count, what) => { assert.ok(WORDS[count], `${what}: ${count} — этого числа словами здесь нет: перечитать темы о картинках и дописать`); return WORDS[count]; };
   for (const topic of ["сколько у тебя поз", "кто тебя рисует"]) {
     assert.match(said(topic), word(names.length, "картинок"), topic);
@@ -699,7 +699,7 @@ test("она картинкой: у каждого состояния своя �
   // равно») их нет и не будет; «идёт» смотрит в сторону — ей они не нужны.
   const lidded = Object.keys(SPRITES).filter(name => SPRITES[name].blink).sort();
   // 0.48.0 — тридцать: с метёлкой, со стопкой книг и с пакетом корма — в обоих нарядах.
-  assert.deepEqual(lidded, ["books", "feed", "home-books", "home-feed", "home-jealous", "home-jealous3", "home-play", "home-play3", "home-pout2", "home-read", "home-read2", "home-tea", "home-tea3", "home-tea4", "home-tidy", "home-tired2", "home-work", "home-work2", "home-work3", "jealous", "jealous3", "pajama-tea", "pajama-tired2", "play", "play3", "pout2", "read", "read2", "tea", "tea3", "tea4", "tidy", "tired2", "work", "work2", "work3"]);
+  assert.deepEqual(lidded, ["books", "feed", "home-books", "home-feed", "home-jealous", "home-jealous3", "home-play", "home-play3", "home-pout2", "home-read", "home-read2", "home-tea", "home-tea3", "home-tea4", "home-tidy", "home-tired2", "home-work", "home-work2", "home-work3", "jealous", "jealous3", "pajama-tea", "pajama-tea3", "pajama-tired2", "play", "play3", "pout2", "read", "read2", "tea", "tea3", "tea4", "tidy", "tired2", "work", "work2", "work3"]);
   // 0.70.0 — в пижаме веки пока у двух стоящих поз: на сидящие с куртки не легли (кайма 11–15).
   // Моргает в куртке — моргает и в свитере: веки пары переносятся без новой картинки (`blink … by=head`).
   for (const name of lidded.filter(item => !item.includes("-"))) assert.ok(lidded.includes(`home-${name}`), `home-${name}: веки есть у пары в куртке — перенести`);
@@ -951,6 +951,32 @@ test("страница: ошибки связи — словами; ответ �
   assert.deepEqual(logic.unwrap({ ok: true, result: LOOK }), LOOK);
   assert.deepEqual(logic.unwrap({ ok: false, code: "off", text: "закрыта", build: "1" }), { ok: false, code: "off", text: "закрыта", build: "1" });
   for (const empty of [null, undefined, "", 0]) assert.deepEqual([logic.unwrap(empty).ok, logic.unwrap(empty).code], [false, "empty"]);
+});
+
+test("витрина: ночью забота её будит — сонные слова, а не дневные (0.72.8)", () => {
+  // До 0.72.8 demoPat и demoCare не смотрели, спит ли она: в три часа ночи на поглаживание отвечали «…Так можно
+  // было? Ладно. Мне нравится.», а на чай — «Спасибо. Жасминовый — мой любимый». В комнате с сердцем то же самое
+  // ночью отвечает сонно — витрина повторяет её правила.
+  const night = logic.applyLook(logic.blank(23), logic.demoLook(23));
+  const day = logic.applyLook(logic.blank(14), logic.demoLook(14));
+  assert.equal(night.her.key, "сон", "ночью она спит");
+  assert.notEqual(day.her.key, "сон", "днём — нет");
+  // Погладили во сне — проснулась, и это сказано.
+  const pat = logic.demoPat(night);
+  assert.equal(pat.woke, true);
+  assert.match(pat.line, /спал/iu);
+  assert.doesNotMatch(pat.line, /Мне нравится/u);
+  // Чай, ласка Байта и игра ночью — тоже сонные; корм и вода — нет: это не её будят, а Байта кормят и цветок поят.
+  for (const op of ["tea", "pet", "play"]) assert.match(logic.demoCare(night, op).line, /сплю|спал|утром|ночью|Байт/iu, op);
+  assert.doesNotMatch(logic.demoCare(night, "tea").line, /Жасминов/u);
+  assert.match(logic.demoCare(night, "feed").line, /Миска/iu);
+  assert.match(logic.demoCare(night, "water").line, /Колючка/iu);
+  // Днём — прежние слова.
+  assert.doesNotMatch(logic.demoPat(day).line, /спал/iu);
+  assert.match(logic.demoCare(day, "tea").line, /Жасминов/u);
+  // Забота всё равно считается: сонные слова не отменяют ни чай, ни ласку (как у сердца).
+  assert.equal(logic.demoCare(night, "tea").done.tea, 1);
+  assert.equal(logic.demoPat(night).counted, false, "поглаживание во сне за день не считается");
 });
 
 test("комната с сердцем: разбудили — пометка доходит до рисунка (0.72.7)", () => {
@@ -1676,9 +1702,10 @@ test("страница: папка уходит на платформу файл
   const sent = page.reduce((sum, name) => { const text = readFileSync(new URL(name, folder), "utf8"); return sum + Buffer.byteLength(name.endsWith(".js") ? slimCode(text) : text); }, 0);
   // С 0.67.0 (24.11.2026) — позы на ковре и на подоконнике со своими слоями (0.65.0, 0.66.0), сказанное вслух в
   // словах под рисунком и строки словаря её голосом: с 350 до 356 КБ (с комментариями — с 560 до 570).
-  assert.ok(sent < 356_000, `страница без комментариев весит ${sent} байт — открываться должна сразу`);
+  // С 0.72.8 — картинка разбуженной и сонные ответы витрины на заботу: 356 → 358 КБ (с комментариями 570 → 572).
+  assert.ok(sent < 358_000, `страница без комментариев весит ${sent} байт — открываться должна сразу`);
   // Не облегчилась (телефон об этом скажет) — уйдёт как лежит: и такая не должна разбухать незаметно.
-  assert.ok(total < 570_000, `страница с комментариями весит ${total} байт`);
+  assert.ok(total < 572_000, `страница с комментариями весит ${total} байт`);
   assert.ok(statSync(new URL("sound.js", folder)).size < 20_000, "звук — маленький модуль: шум и тон делает сам телефон");
   // Её картинки (0.40.0) — по модулю на спрайт, и ничего больше. Грузится только та, что нужна сейчас (и следующая
   // поза — заранее), поэтому мера у каждой своя; все вместе — чтобы папка не разбухала незаметно: предел растёт
