@@ -1005,9 +1005,9 @@ test("торт 0.45.0: стоит на столе, как она и говори
 test("кадры 0.45.0: второй кадр — та же поза, а не новая; лежит поверх первой и в списки поз не входит; не загрузился — стоит одной картинкой", () => {
   const frames = Object.entries(scene.HER_FRAMES);
   assert.deepEqual(frames.map(([base, [name, how]]) => `${base}>${name}:${how}`), [
-    "tea3>tea3b:sip", "home-tea3>home-tea3b:sip", "work>workb:glance", "home-work>home-workb:glance", "play2>play2b:dance", "home-play2>home-play2b:dance",
+    "tea3>tea3b:sip", "home-tea3>home-tea3b:sip", "pajama-tea3>pajama-tea3b:sip", "work>workb:glance", "home-work>home-workb:glance", "play2>play2b:dance", "home-play2>home-play2b:dance",
     // 0.46.0: чай у подоконника, книга, шаг — в обоих нарядах; чай под гирляндой в свитере — с 0.47.0.
-    "tea>teab:sip", "home-tea>home-teab:sip", "tea2>tea2b:glance", "home-tea2>home-tea2b:glance", "read>readb:sip", "home-read>home-readb:sip", "walk>walkb:pace", "home-walk>home-walkb:pace", "pajama-walk>pajama-walkb:pace",
+    "tea>teab:sip", "home-tea>home-teab:sip", "pajama-tea>pajama-teab:sip", "tea2>tea2b:glance", "home-tea2>home-tea2b:glance", "pajama-tea2>pajama-tea2b:glance", "read>readb:sip", "home-read>home-readb:sip", "walk>walkb:pace", "home-walk>home-walkb:pace", "pajama-walk>pajama-walkb:pace",
     // 0.49.0: кадры для поз дня, у которых движения не было.
     "work2>work2b:glance", "home-work2>home-work2b:glance", "work3>work3b:sip", "home-work3>home-work3b:sip", "tidy>tidyb:sweep", "home-tidy>home-tidyb:sweep",
     "books>booksb:sip", "home-books>home-booksb:sip", "play3>play3b:sweep", "home-play3>home-play3b:sweep",
