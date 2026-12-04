@@ -53,6 +53,8 @@ const SKY_CLASSES = Object.freeze(["drift", "flash", "mote", "o0", "o1", "o2", "
 /** Первый из трёх ритмов (облака тумана, пылинки, звёзды) — без своего правила: у него ритм самого класса. */
 const SKY_STILL = Object.freeze(["m0", "o0", "t0"]);
 const madeUpSky = (id, at, month = 11) => room.randomSky({ seed: room.seedOf(id, "sky"), at, month });
+/** Строки «створки» под любым небом — их слова зависят от погоды за окном ([дождь], [снег], [без осадков]). */
+const anySky = (name) => room.SKIES.flatMap(sky => fitting(name, { sky })).map(text => text.replace(/\{[^|}]*\|([^}]*)\}/gu, "$1"));
 const roomOf = (id) => JSON.parse(sdk().kv.get(room.ROOM_KEY(id)) ?? "null");
 const pageOf = () => JSON.parse(sdk().kv.get("heart:page") ?? "null");
 const clock = (start = NOON) => { let at = start; return { now: () => at, add: (ms) => { at += ms; } }; };
@@ -979,6 +981,29 @@ test("витрина: ночью забота её будит — сонные �
   assert.equal(logic.demoPat(night).counted, false, "поглаживание во сне за день не считается");
 });
 
+test("витрина: во сне окно и лампу трогают без неё — слова сонные (0.73.0)", () => {
+  // У сердца это давно так (`roomdoor.js`: `створка:открыть:сон`, `свет:выкл:сон`) — окно открывают и лампу гасят
+  // без неё, и она бормочет спросонья. Витрина же ночью отвечала дневными словами: «Открыла окно: слышно город.
+  // Проветрю — и через час закрою сама» — и обещала закрыть, хотя спит.
+  const night = logic.applyLook(logic.blank(23), logic.demoLook(23));
+  assert.equal(night.her.key, "сон", "ночью она спит");
+  const air = logic.demoWindow(night);
+  assert.ok(pool("створка:открыть:сон").includes(air.line), air.line);
+  assert.notEqual(air.line, "Открыла окно: слышно город. Проветрю — и через час закрою сама.", "дневные слова не годятся: она спит");
+  const shut = logic.demoWindow(logic.applyWindow(night, air));
+  assert.ok(pool("створка:закрыть:сон").includes(shut.line), shut.line);
+  const off = logic.demoLamp(night);
+  assert.ok(pool("свет:выкл:сон").includes(off.line), off.line);
+  assert.ok(pool("свет:вкл:сон").includes(logic.demoLamp(logic.applyLamp(night, off)).line));
+  // Колонка ночью — уже сонная; и окно всё равно открывается: она спит, но не запрещает.
+  assert.ok(pool("колонка:сон").includes(logic.demoMusic(night).line));
+  assert.deepEqual([air.open, logic.applyWindow(night, air).open], [true, true]);
+  // Днём и вечером — прежние слова бодрствующей.
+  const evening = logic.applyLook(logic.blank(20), logic.demoLook(20));
+  assert.ok(anySky("створка:открыть").includes(logic.demoWindow(evening).line));
+  assert.ok(pool("свет:выкл").includes(logic.demoLamp(evening).line));
+});
+
 test("комната с сердцем: разбудили — пометка доходит до рисунка (0.72.7)", () => {
   // Сердце присылает `her.woke` (его ставит `herStep`, дверь передаёт) — страница обязана донести это до спрайтов:
   // `herOf` → состояние → `viewOf` → `spritesOf`. До 0.72.7 `woke` терялся в `herOf`, и картинка не менялась.
@@ -1703,9 +1728,11 @@ test("страница: папка уходит на платформу файл
   // С 0.67.0 (24.11.2026) — позы на ковре и на подоконнике со своими слоями (0.65.0, 0.66.0), сказанное вслух в
   // словах под рисунком и строки словаря её голосом: с 350 до 356 КБ (с комментариями — с 560 до 570).
   // С 0.72.8 — картинка разбуженной и сонные ответы витрины на заботу: 356 → 358 КБ (с комментариями 570 → 572).
-  assert.ok(sent < 358_000, `страница без комментариев весит ${sent} байт — открываться должна сразу`);
+  // С 0.72.10 — сонные слова витрины об окне и лампе (их трогают, пока она спит; как у сердца): 358 → 360 КБ,
+  // 572 → 574. Это сотни байт строк, а не новый код; запас был в семьсот и четыреста байт — меньше одной правки.
+  assert.ok(sent < 360_000, `страница без комментариев весит ${sent} байт — открываться должна сразу`);
   // Не облегчилась (телефон об этом скажет) — уйдёт как лежит: и такая не должна разбухать незаметно.
-  assert.ok(total < 572_000, `страница с комментариями весит ${total} байт`);
+  assert.ok(total < 574_000, `страница с комментариями весит ${total} байт`);
   assert.ok(statSync(new URL("sound.js", folder)).size < 20_000, "звук — маленький модуль: шум и тон делает сам телефон");
   // Её картинки (0.40.0) — по модулю на спрайт, и ничего больше. Грузится только та, что нужна сейчас (и следующая
   // поза — заранее), поэтому мера у каждой своя; все вместе — чтобы папка не разбухала незаметно: предел растёт
