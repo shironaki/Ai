@@ -4,7 +4,7 @@
  * Чистые функции между ответом сердца (`endpoints/room`) и рисунком (`scene.js`): здесь нет ни страницы, ни
  * Telegram, поэтому всё проверяется тестами. Страница (`app.js`) только зовёт их и раскладывает итог по разметке.
  */
-import { PARTS, HER_POSES, CAT_SHAPES, CAT_PLACES, THINGS } from "./scene.js";
+import { PARTS, HER_POSES, HER_SPRITES, CAT_SHAPES, CAT_PLACES, THINGS } from "./scene.js";
 
 /** Номер страницы: растёт, когда страница меняется. Виден внизу — по нему понятно, не открылась ли старая копия. */
 export const PAGE = "33";
@@ -33,7 +33,12 @@ const FX = Object.freeze(["cactus", "haze", "window", "blink", "sock", "curtains
  * иначе по часам. Наряд, сон и её слова идут по часам (`part`) всегда.
  */
 export const lightOf = (state) => (PARTS.includes(state?.light) ? state.light : state?.part);
-export const wearAt = (part, named = "") => (WEARS.includes(named) ? named : part === "вечер" || part === "ночь" ? "home" : "jacket");
+/** Наряд по часу (0.72.11): названный — как назван; с половины одиннадцатого и до подъёма пижама, вечером свитер. */
+export const wearAt = (part, named = "", hour = null) => {
+  if (WEARS.includes(named)) return named;
+  const night = Number.isFinite(hour) && (hour >= 22 || hour < 7);
+  return night ? "pajama" : part === "вечер" || part === "ночь" ? "home" : "jacket";
+};
 /** Фаза луны на этот день: доля лунного месяца (0 — новолуние, 0,5 — полнолуние). `day` — «2026-11-19» или момент времени. */
 export function moonOf(day) {
   const at = typeof day === "number" ? day : Date.parse(`${String(day ?? "").slice(0, 10)}T12:00:00Z`);
@@ -591,6 +596,8 @@ const DEMO_HER = Object.freeze({
   "утро": ["дело", [["desk", "Я у стола с блокнотом: разбираю записки и напоминания."], ["shelf", "Навожу порядок на полке и веду опись в блокноте. Чай — следующим пунктом."], ["sill", "С блокнотом у подоконника: вспоминаю, что обещала не забыть. Ручка — у губ."]]],
   "день": ["игра", [["shelf", "Дирижирую парадом на полке: ВАЛЛ-И сегодня командир."], ["dance", "Танцую под lo-fi с ленточкой. Плохо, зато с душой."], ["ribbon", "Дразню Байта ленточкой. Счёт три — ноль в его пользу."]]],
   "вечер": ["уют", [["chair", "Чай, кресло, плед и «Маленький принц» — в таком порядке. Пока на первом пункте."], ["garland", "Пью чай под гирляндой. Манга ждёт: третья глава, наконец-то."], ["map", "С кружкой у карты звёздного неба. Нашла Кассиопею — и тут же потеряла."]]],
+  // Дрёма (0.72.11): в пижаме, в кресле, клюёт носом — слова из запаса «день:дрёма».
+  "дрёма": ["уют", [["chair", "Читаю в кресле и клюю носом: строчка уплыла уже дважды. Ещё страницу — и спать."]], "drowsy"],
   "ночь": ["сон", [["nap", "Завернулась в плед по самый нос. Почти сплю."]]],
 });
 /**
@@ -598,14 +605,17 @@ const DEMO_HER = Object.freeze({
  * минут. Утро, день, вечер и ночь — прежние реплики; у подъёма, чая и уборки — свои. Слова — из словаря.
  */
 const DEMO_DAY = Object.freeze([
-  [0, ...DEMO_HER["ночь"]],
+  [0, DEMO_HER["ночь"][0], DEMO_HER["ночь"][1]],
+  // До подъёма — пижама (0.72.11): спит, как в комнате.
   [7, "дело", [["sill", "Проснулась. Стою с блокнотом у подоконника: смотрю, какая погода, и пишу план на день."], ["feed", "Насыпаю Байту корм в миску. Он рядом: сидит и смотрит на пакет так, будто считает каждый кусочек."], ["dust", "Смахиваю пыль метёлкой: с рамки, с ВАЛЛ-И, с книжных корешков. Утро начинается с порядка."]]],
-  [8, ...DEMO_HER["утро"]],
+  [8, DEMO_HER["утро"][0], DEMO_HER["утро"][1]],
   [13, "уют", [["chair", "Чай, кресло, плед. Перерыв — это тоже пункт плана."], ["garland", "Пью чай под гирляндой. Первый глоток — самый лучший."], ["map", "С кружкой у карты звёздного неба: ищу Кассиопею. Чай помогает."]]],
-  [14, ...DEMO_HER["день"]],
+  [14, DEMO_HER["день"][0], DEMO_HER["день"][1]],
   [17, "дело", [["dust", "Смахиваю пыль метёлкой: полка, рамка, ВАЛЛ-И. Байт чихает из солидарности."], ["sort", "Раскладываю книги: стопка в руке, остальные — по росту. По алфавиту скучно."]]],
-  [18, ...DEMO_HER["вечер"]],
-  [23, ...DEMO_HER["ночь"]],
+  [18, DEMO_HER["вечер"][0], DEMO_HER["вечер"][1]],
+  // Дрёма — тройкой: ключ, шаги и поза в кресле (спред пары третий элемент теряет).
+  [22, DEMO_HER["дрёма"][0], DEMO_HER["дрёма"][1], DEMO_HER["дрёма"][2]],
+  [23, DEMO_HER["ночь"][0], DEMO_HER["ночь"][1]],
 ]);
 /** Байт на витрине при её занятии: она насыпает корм в миску — он ждёт рядом (0.57.0); она спит — он спит у неё под боком. */
 const DEMO_MEAL = Object.freeze({ shape: "eat", place: "near", key: "голоден", line: "Байт ждёт. Хвост ходит из стороны в сторону — это он торопит.", beats: [], still: true });
@@ -642,10 +652,18 @@ const DEMO_CAT = Object.freeze([
   ["lie", "bowl", "Байт изображает голодный обморок у миски. Талантливо."],
 ]);
 /** Наряд витрины по часу, как у сердца (`wornNow`); в позах, которых в пижаме нет (игра, дела), — свитер. */
-const DEMO_PAJAMA = new Set(["nap", "awake", "read", "chair", "tired"]);
+// 0.72.11: `tired3` — дрема в кресле (`pajama-tired3`).
+const DEMO_PAJAMA = new Set(["nap", "awake", "read", "chair", "tired", "tired3"]);
 // Те же места списком — тест сверяет их с таблицей спрайтов: разойдутся — разойдутся и картинки.
 export const DEMO_PAJAMA_LIST = Object.freeze([...DEMO_PAJAMA]);
-const demoWearOf = (part, pose = "") => (part === "ночь" && DEMO_PAJAMA.has(pose) ? "pajama" : part === "вечер" || part === "ночь" ? "home" : "jacket");
+/** Наряд витрины, как `wornNow` у сердца (0.72.11): пижама с половины одиннадцатого и до подъёма, где нарисована. */
+const demoWearOf = (part, pose = "", hour = null) => {
+  const asleep = Number.isFinite(hour) && (hour >= 23 || hour < 7);
+  const doze = Number.isFinite(hour) && hour >= 22 && hour < 23;
+  if ((asleep || doze) && DEMO_PAJAMA.has(pose)) return "pajama";
+  if (doze || asleep) return "home";
+  return part === "вечер" || part === "ночь" ? "home" : "jacket";
+};
 const DEMO_WARDROBE = Object.freeze({
   home: { leave: "Вечер. Пойду переоденусь в домашнее — я быстро.", back: "Вот так лучше: свитер, наушники — вечер начался." },
   jacket: { leave: "Утро. Переоденусь — и за дела.", back: "Готова. Куртка на плечах — можно начинать день." },
@@ -653,6 +671,8 @@ const DEMO_WARDROBE = Object.freeze({
 });
 /** Разбудили (0.72.8): сонные слова, как «+комната:…:сон» у сердца. */
 const DEMO_WOKE_PAT = "…Мм. Я спала. Гладьте, раз будили.";
+/** Дремлет (0.72.11): в пижаме, клюёт носом — ответы полусонные, а не бодрые. */
+const DEMO_DOZE = Object.freeze({ pet: "…Мм. Гладьте, гладьте. Я не сплю. Почти.", tea: "…Чай? Спасибо. Глоток — и я совсем усну.", play: "…Играть? В кресле. Завтра, ладно? Я клюю носом.", any: "…Ммм. Я дремлю. Плед уже сам меня укрыл." });
 const DEMO_WOKE_CARE = Object.freeze({
   tea: "…Утром. Ночью я сплю.", pet: "…Байт спит. И я спала. …Ладно.",
   play: "…Ночью? Байт спит. И я. Утром — с радостью.",
@@ -690,8 +710,10 @@ export function demoLook(hour = 12, params = {}) {
   // день по часам устройства (0.48.0): эпизод по часу, шаг по минуте; страница сверится, когда шаг сменится (`step`).
   const minute = Number(params.minute ?? NaN), timed = Number.isFinite(minute) && !PARTS.includes(params.part);
   const block = [...DEMO_DAY].reverse().find(([from]) => from <= hour) ?? DEMO_DAY[0];
-  const [key, steps] = PARTS.includes(params.part) ? DEMO_HER[part] : [block[1], block[2]];
-  const from = timed ? Math.floor(((hour - block[0]) * 60 + minute) / 10) % steps.length : 0;
+  // Третий элемент (0.72.11) — мимика состояния с одним шагом: у «дрёмы» — «клюёт носом», как у сердца.
+  const [key, steps, face] = PARTS.includes(params.part) ? DEMO_HER[part] : [block[1], block[2], block[3]];
+  const dozing = face === "drowsy";
+  const from = timed && !dozing ? Math.floor(((hour - block[0]) * 60 + minute) / 10) % steps.length : 0;
   const beats = [...steps.slice(from), ...steps.slice(0, from)];
   // С `#turn=` (проверка в браузере) страница листает шаги сама, как до 0.48.0.
   const steady = timed && !(Number(params.turn) > 0);
@@ -708,8 +730,8 @@ export function demoLook(hour = 12, params = {}) {
     ...(timed ? { step: Math.max(3_000, Math.round((10 - (minute % 10)) * 60_000)) } : {}),
     ...(timed && block[0] === 13 && (hour - 13) * 60 + minute < 25 ? { offer: { id: "витрина", kind: "tea", text: DEMO_OFFER } } : {}),
     clock: { hour, part, ...(PARTS.includes(params.light) ? { light: params.light } : {}), ...(left > 0 ? { left } : {}), ...(Number(params.glow) > 0 ? { lightLeft: Number(params.glow) * 60_000 } : {}) }, greet: DEMO_NOTE, window: sky === "rain" ? DEMO_RAIN[part] : DEMO_WINDOW[sky], sky,
-    wardrobe: DEMO_WARDROBE[wearAt(part)],
-    her: { pose: fixed ? params.her : beats[0][0], key: params.key ?? key, line: fixed ? "" : beats[0][1], beats: fixed || params.key ? [] : beats.map(([pose, line]) => ({ pose, line })), wear: demoWearOf(part, fixed ? params.her : beats[0][0]), ...(steady && !fixed && !params.key ? { steady: true } : {}) },
+    wardrobe: DEMO_WARDROBE[wearAt(part, "", hour)],
+    her: { pose: fixed ? params.her : beats[0][0], key: params.key ?? key, line: fixed ? "" : beats[0][1], beats: fixed || params.key || dozing ? [] : beats.map(([pose, line]) => ({ pose, line })), ...(dozing && !fixed && !params.key ? { face: "drowsy" } : {}), wear: demoWearOf(part, fixed ? params.her : beats[0][0], hour), ...(steady && !fixed && !params.key ? { steady: true } : {}) },
     // Гроза (0.46.0): Байт под пледом, наружу один хвост, — как у сердца (запас «+комната:байт:гроза»).
     cat: sky === "storm" && !params.cat ? { shape: "tail", place: "plaid", key: "шалит", line: "Гром — и Байта как не бывало: из-под пледа торчит один хвост и делает вид, что он ни при чём.", beats: [], still: true }
       : steady && !params.cat && !fixed && !params.key && beats[0][0] === "feed" ? { ...DEMO_MEAL }
@@ -726,8 +748,8 @@ export function demoLook(hour = 12, params = {}) {
 /** Ответ на заботу для витрины: те же поля, что у сердца. */
 export function demoCare(state, op, kind = "") {
   // Спит (0.72.8): забота будит — слова сонные; чай, корм и вода при ней (у сердца забота тоже считается).
-  const asleep = state.her?.key === "сон";
-  const woke = asleep && op !== "feed" && op !== "water" ? DEMO_WOKE_CARE[op] ?? DEMO_WOKE_CARE.any : "";
+  const asleep = state.her?.key === "сон", dozing = !asleep && state.her?.face === "drowsy";
+  const woke = asleep && op !== "feed" && op !== "water" ? DEMO_WOKE_CARE[op] ?? DEMO_WOKE_CARE.any : dozing && op !== "feed" && op !== "water" ? DEMO_DOZE[op] ?? DEMO_DOZE.any : "";
   const [usual, again, moved] = (woke ? [woke, woke, null] : DEMO_CARE[op] ?? ["", "", null]);
   // Чай выбрали у чайника (0.48.0): первая кружка — словами этого чая.
   const poured = op === "tea" ? (BREWS.includes(kind) ? kind : state.brew || BREWS[0]) : "", first = DEMO_TEA[poured] ?? usual;
@@ -893,6 +915,8 @@ export function applyPhoto(state, result) {
 export function demoPat(state) {
   // Спит (0.72.8) — просыпается, как у сердца: раньше витрина гладила спящую и получала дневной ответ.
   if (state.her?.key === "сон") return { ok: true, do: "pat", build: "", line: DEMO_WOKE_PAT, again: false, counted: false, woke: true };
+  // Дремлет (0.72.11): поглаживание не будит совсем, но и бодрого «Мне нравится» тут нет — она клюёт носом.
+  if (state.her?.face === "drowsy") return { ok: true, do: "pat", build: "", line: DEMO_DOZE.pet, again: state.patted === true, counted: false };
   return { ok: true, do: "pat", build: "", line: state.patted ? "Ещё? Я не против. Только Байту не говорите: он считает, что гладить положено его." : "…Так можно было? Ладно. Мне нравится.", again: state.patted === true, counted: false };
 }
 export function demoPick(state, pick) {
