@@ -8,6 +8,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createVk } from "../tgcloud/lib/vk.js";
+import { heart, message, reset, sdk } from "./fixtures/kit.mjs";
 
 /** Событие Bots Long Poll: `message_new` из лички сообществу. */
 const eventOf = ({ id = 1001, peer = 1001, text = "привет", fromMe = false, attachments = [], payload = undefined } = {}) => ({
@@ -93,4 +94,26 @@ test("ВК 0.72.12: токен и сообщество — из настроек
   assert.equal(vk.heard({ ...eventOf(), group_id: 999 }).kind, "skip");
   // `confirmation` (Callback API) транспорт знает: ответить строкой подтверждения — часть протокола.
   assert.equal(vk.confirm("abc123"), "abc123");
+});
+
+test("ВК 0.72.13: сердце говорит через ВК без единой правки — тот же разбор слов, та же память", async () => {
+  // Идея 217 на деле: сердцу подменяют только транспорт. Ни `heart.js`, ни словарь, ни память не меняются.
+  const sent = [];
+  // Транспорт ВК: `sendMessage` сердцу не нужен — оно зовёт `api.sendMessage({ chat_id, text })`, а `chat_id` у нас уже
+  // `peer_id` ВК (транспорт и кладёт его туда). Здесь эта подмена — и есть ответ на «место для ВК в сердце».
+  const api = { sendMessage: async (params) => { sent.push(params); return { message_id: 500 + sent.length }; } };
+  const vkHeart = heart({ PHRASES: true, MANNERS: false, CHAT_MEMORY: false }, { api });
+  try {
+    reset();
+    // Человек пишет в ВК: транспорт перевёл событие — сердце получило своё сообщение. Личка ВК = личка в сердце.
+    const heard = createVk({ token: "t", groupId: 555, api: { send: async () => ({}) } }).heard(eventOf({ text: "привет" }));
+    assert.equal(heard.kind, "message");
+    const out = await vkHeart.onMessage(heard.message, { testRun: false });
+    assert.notEqual(out?.ignored, true, "сердце приняло сообщение ВК как своё");
+    assert.ok(sent.length >= 1, "и ответило через тот же `api.sendMessage`");
+    assert.equal(sent[0].chat_id, 1001, "ответ — в тот же peer_id, откуда пришло");
+    assert.match(String(sent[0].text), /\p{L}/u);
+  } finally {
+    reset();
+  }
 });

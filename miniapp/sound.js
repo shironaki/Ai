@@ -12,6 +12,8 @@
  *   scene(what) — что слышно (0.48.0): `open` — окно открыто: улица слышна в полный голос, проезжают машины, днём в
  *                сухую погоду поют птицы (`birds`); закрыто — улица за стеклом, глухо и тихо, а слышен дом:
  *                мурчит Байт (`purr`), шуршат страницы (`pages`), скрипит ручка (`pen`);
+ *   humming(her) — напевает за делом (0.72.13, идея 212): руки заняты (готовит, убирает, поливает, танцует) — тихая
+ *                мелодия без слов; та же работа подряд второй раз не запевается; `her` — её состояние с рисунка;
  *   voice(name, bytes, line) — её реплика (0.64.0): запись mp3; расшифрована однажды — дальше хватит имени (`knows`);
  *     `line` — строка словаря (0.67.0): встаёт в очередь за репликой и в памяти не держится; очередь длиннее
  *     двадцати секунд новых строк не берёт (0.68.0);
@@ -242,6 +244,52 @@ export function createSound() {
     step();
   }
 
+  // Напевает за делом (0.72.13, идея 212). Слова не нужны: тихие ноты в до мажоре, шагом по полутонам — то, что
+  // человек невольно замечает, а не слушает. Запевается на смену дела, а не на каждый рисунок: пока та же работа —
+  // мелодия тянется сама, и только новые ноты держат её живой. Замолкает, когда заговорит её голос или заиграет
+  // колонка: две мелодии сразу — шум.
+  const HUM_POSES = Object.freeze({ dust: 1, feed: 2, sill: 3, dance: 4 });
+  // Ступени мелодии от до первой октавы (261.6 Гц): простая попевка из шести нот, у каждого дела своя перестановка.
+  const HUM_NOTES = Object.freeze([0, 4, 7, 9, 7, 4]);
+  let hum = null, humBusy = false, humming = 0;
+  const humPitch = (step) => 261.63 * 2 ** (step / 12);
+  function stopHum() {
+    if (!hum) return;
+    const old = hum;
+    hum = null;
+    clearTimeout(old.timer);
+    try { old.out.gain.setTargetAtTime(0, ctx.currentTime, 0.25); } catch { /* уже отключён */ }
+    setTimeout(() => { try { old.out.disconnect(); } catch { /* уже отключён */ } }, 1200);
+  }
+  function startHum(pose) {
+    stopHum();
+    const seed = HUM_POSES[pose] ?? 1, out = gain(0);
+    chain(out, filter("lowpass", 1400, 0.4), master);
+    out.gain.setTargetAtTime(0.16, ctx.currentTime, 0.5);
+    const made = { out, timer: 0, step: 0, pose };
+    // Такт — четыре ноты шагом в четверть секунды: попевка слышна уже с первого такта, а не «когда-нибудь».
+    const step = 0.42, span = step * 4;
+    let next = ctx.currentTime + 0.12;
+    const sing = () => {
+      if (hum !== made || !ctx || ctx.state !== "running") return;
+      if (next < ctx.currentTime) next = ctx.currentTime + 0.05;
+      while (next < ctx.currentTime + span) {
+        const note = HUM_NOTES[(made.step + seed * 2) % HUM_NOTES.length];
+        const tone = ctx.createOscillator(), level = gain(0);
+        tone.type = "triangle";
+        tone.frequency.value = humPitch(note + (made.step % 4 === 3 ? 12 : 0));
+        chain(tone, level, out);
+        shape(level, next, 0.03, 0.05, step * 0.8, 0.2);
+        tone.start(next);
+        tone.stop(next + step * 0.95);
+        made.step += 1;
+        next += step;
+      }
+      made.timer = setTimeout(sing, 700);
+    };
+    hum = made;
+    sing();
+  }
   // Её голос (0.64.0): расшифрованные реплики остаются в памяти; пока одна звучит, вторая не начинается.
   const spoken = new Map(), VOICE = 2;
   let speaking = 0;
@@ -263,6 +311,7 @@ export function createSound() {
       if (!ctx) return;
       clearTimeout(ambient);
       stopSong();
+      stopHum();
       master.gain.setTargetAtTime(0, ctx.currentTime, 0.15);
       dropBed();
       setTimeout(() => { if (!bed) ctx.suspend().catch(() => {}); }, 900);
@@ -275,12 +324,16 @@ export function createSound() {
     /** Мелодия из колонки: играть `seconds` секунд (звук должен быть включён). `hush` — оборвать. */
     tune(seconds = 180) {
       if (!ctx || ctx.state !== "running" || !bed || !(seconds > 0)) return false;
+      // Колонка заиграла — напевание уступает (0.72.13).
+      stopHum();
       startSong(Math.min(600, seconds));
       return true;
     },
     hush() { stopSong(); },
     /** Её реплика вслух: `bytes` — запись (ArrayBuffer) в первый раз. Обещание: зазвучала ли. */
     async voice(name, bytes = null, line = false) {
+      // Заговорила — напевание смолкает: два голоса сразу не звучат (0.72.13).
+      stopHum();
       // Строка словаря (0.67.0, `line`): ждёт, пока договорит реплика, — слова идут подряд; в памяти не держится.
       const free = line ? () => live() && speaking - ctx.currentTime < 20 : canSpeak;
       if (!free()) return false;
@@ -299,6 +352,18 @@ export function createSound() {
       return true;
     },
     knows: (name) => spoken.has(name),
+    /**
+     * Напевает за делом (0.72.13, идея 212): `her` — её состояние с рисунка (`pose`, `key`). Правда — только когда
+     * руки заняты и звук включён; та же работа подряд второй раз не запевается. Обещание: поёт ли сейчас.
+     */
+    humming(her = {}) {
+      if (!ctx || ctx.state !== "running" || !bed) { stopHum(); return false; }
+      const pose = String(her?.pose ?? "");
+      if (!Object.hasOwn(HUM_POSES, pose)) { stopHum(); return false; }
+      if (hum && hum.pose === pose) return true;
+      startHum(pose);
+      return hum !== null;
+    },
     /** Что слышно: открыто ли окно и что сейчас к месту в самой комнате (см. шапку модуля). */
     scene(what = {}) {
       heard = { purr: what.purr === true, pages: what.pages === true, pen: what.pen === true, birds: what.birds === true };

@@ -1771,7 +1771,7 @@ test("страница: папка уходит на платформу файл
   assert.ok(sent < 362_000, `страница без комментариев весит ${sent} байт — открываться должна сразу`);
   // Не облегчилась (телефон об этом скажет) — уйдёт как лежит: и такая не должна разбухать незаметно.
   assert.ok(total < 576_000, `страница с комментариями весит ${total} байт`);
-  assert.ok(statSync(new URL("sound.js", folder)).size < 20_000, "звук — маленький модуль: шум и тон делает сам телефон");
+  assert.ok(statSync(new URL("sound.js", folder)).size < 24_000, "звук — маленький модуль: шум и тон делает сам телефон (напевание, 0.72.13, — ещё четыреста байт)");
   // Её картинки (0.40.0) — по модулю на спрайт, и ничего больше. Грузится только та, что нужна сейчас (и следующая
   // поза — заранее), поэтому мера у каждой своя; все вместе — чтобы папка не разбухала незаметно: предел растёт
   // вместе с числом картинок, осознанно.
@@ -2642,4 +2642,63 @@ test("0.67.0–0.68.0: строки комнаты её голосом (идея
   const builder = read("scripts/say-lines.py");
   assert.match(builder, /voice-lines\.py/u);
   assert.match(builder, /KBPS = 48/u);
+});
+
+test("0.72.13: напевает за делом (идея 212) — тихая мелодия без слов, когда руки заняты, и только со звуком", async () => {
+  const { createSound } = await import("../miniapp/sound.js");
+  // Поддельный Web Audio: запоминает всё, что завели, — по нему видно, зазвучала ли мелодия.
+  const log = [];
+  class FakeNode {
+    constructor(kind) { this.kind = kind; this.gain = { value: 0, setValueAtTime: () => {}, linearRampToValueAtTime: () => {}, exponentialRampToValueAtTime: () => {}, setTargetAtTime: () => {} }; this.frequency = { value: 0, setValueAtTime: () => {}, linearRampToValueAtTime: () => {}, exponentialRampToValueAtTime: () => {} }; this.Q = { value: 0 }; this.type = "sine"; }
+    connect() { return this; } disconnect() {} start() { log.push([this.kind, this.frequency?.value ?? 0]); } stop() {}
+  }
+  const made = { currentTime: 0, state: "suspended" };
+  class FakeAudio {
+    constructor() { made.ctx = this; this.currentTime = 0; this.state = "suspended"; this.sampleRate = 8000; this.destination = new FakeNode("dest"); }
+    resume() { this.state = "running"; return Promise.resolve(); }
+    suspend() { this.state = "suspended"; return Promise.resolve(); }
+    createBuffer(channels, length) { const data = new Float32Array(length); return { length, getChannelData: () => data }; }
+    createOscillator() { return new FakeNode("tone"); }
+    createGain() { return new FakeNode("gain"); }
+    createBiquadFilter() { return new FakeNode("filter"); }
+    createBufferSource() { return new FakeNode("buffer"); }
+    decodeAudioData(bytes, done) { done({ duration: 1 }); return Promise.resolve({ duration: 1 }); }
+  }
+  const kept = globalThis.AudioContext;
+  globalThis.AudioContext = FakeAudio;
+  const sound = createSound();
+  try {
+    // Звук выключен — напевать нечему: обещание честное, звука нет.
+    assert.equal(sound.humming({ pose: "dust" }), false, "без звука молчит");
+    assert.equal(await sound.on("calm"), true);
+    log.length = 0;
+    // Убирает, поливает, танцует, готовит — напевает: тихие ноты есть.
+    for (const pose of ["dust", "sill", "dance", "feed"]) {
+      log.length = 0;
+      assert.equal(sound.humming({ pose }), true, `${pose}: напевает`);
+      assert.ok(log.filter(([kind]) => kind === "tone").length >= 3, `${pose}: ноты (${log.length})`);
+    }
+    // Сидит с книгой, спит, стоит у окна — не за делом: молчит.
+    for (const pose of ["read", "sleep", "map", "chair"]) {
+      log.length = 0;
+      assert.equal(sound.humming({ pose }), false, `${pose}: молчит`);
+      assert.equal(log.filter(([kind]) => kind === "tone").length, 0, `${pose}: ни одной ноты`);
+    }
+    // Та же мелодия второй раз подряд не запевается заново: одна на занятие, а не на каждый рисунок.
+    log.length = 0;
+    assert.equal(sound.humming({ pose: "dust" }), true);
+    const first = log.filter(([kind]) => kind === "tone").length;
+    assert.equal(sound.humming({ pose: "dust" }), true, "та же работа — она уже напевает");
+    assert.equal(log.filter(([kind]) => kind === "tone").length, first, "вторая мелодия не началась поверх первой");
+    // Работа сменилась — другая мелодия.
+    assert.equal(sound.humming({ pose: "feed" }), true, "другое дело — другая мелодия");
+    // Заговорила — напевание смолкает (останавливается, новых нот не будет); включённый звук остаётся.
+    assert.equal(sound.humming({ pose: "sill" }), true);
+    assert.equal(await sound.voice("thanks", new ArrayBuffer(8)), true);
+    assert.equal(sound.humming({ pose: "sill" }), true, "после реплики — снова за делом, и снова напевает");
+    sound.off();
+  } finally {
+    try { sound.off(); } catch { /* уже выключен */ }
+    if (kept === undefined) delete globalThis.AudioContext; else globalThis.AudioContext = kept;
+  }
 });

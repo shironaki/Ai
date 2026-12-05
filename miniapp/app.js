@@ -1283,6 +1283,8 @@ function soundScene() {
       pen: her?.key === "дело" && ["desk", "chair", "sill", "shelf"].includes(her.pose),
       birds: (state.part === "утро" || state.part === "день") && !["rain", "storm", "snow"].includes(skyName(state.sky)),
     });
+    // Напевает за делом (0.72.13, идея 212): руки заняты — тихая мелодия без слов; не за делом — молчит.
+    if (her && typeof sound.humming === "function") sound.humming(her);
   } catch { /* звук не важнее комнаты */ }
 }
 /** Окно (0.48.0): нажали — она открывает его, и слышна улица; ещё раз — закрывает, и слышен дом. */
