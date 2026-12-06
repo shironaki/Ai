@@ -65,7 +65,8 @@ test("0.72.18, сердце из ВК говорит правду о комна�
     // А чего в ВК нет — сказано прямо, без «телефон не назвал адрес страницы» и без «мост закрыт» из-за ключа.
     assert.match(line("Комната: "), /только в Telegram/u);
     assert.match(line("Способности: "), /только в Telegram/u);
-    assert.match(line("Будильник: "), /только бот на телефоне|просыпаюсь от сообщений/u);
+    // С 0.72.19 будильник в ВК есть — его бьёт сам бот (`heart.tick`); без ударов он честно говорит «нет».
+    assert.match(line("Будильник: "), /нет — просыпаюсь только от сообщений|будят/u);
     assert.equal(line("Дверь приложения: "), "", "двери в ВК нет — и строки тоже");
   } finally {
     db.close();
@@ -120,6 +121,55 @@ test("0.72.18, «печатает…» в ВК: сердце зовёт точк
     await h.onMessage({ message_id: 1, chat: { id: 555, type: "private" }, from: { id: 555, first_name: "Хозяин", is_bot: false }, text: "почему небо синее, объясни мне" }, { env: { AI_PROVIDER_KEY: "ключ-из-файла-1234567890" } });
     assert.ok(activity.length >= 1, "точка «печатает» ушла до ответа");
     assert.equal(activity[0].chat_id, 555, "в ту же беседу, из которой написали");
+  } finally {
+    db.close();
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test("0.72.19, будильник в ВК: удар часов будит напоминание без единого сообщения от людей", async () => {
+  const { createHeart } = await import("../tgcloud/lib/heart.js");
+  const { openLocalDb } = await import("../tgcloud/lib/localkit.js");
+  const folder = mkdtempSync(join(tmpdir(), "heart-vktick-"));
+  const db = await openLocalDb(join(folder, "heart.db"));
+  let at = Date.parse("2026-11-18T10:00:00Z");
+  const sent = [];
+  const h = createHeart({
+    db,
+    api: { async sendMessage(params) { sent.push(params); return { message_id: sent.length }; }, async setMessageReaction() { return true; }, async setActivity() { return true; } },
+    fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ choices: [{ message: { content: "Да." } }] }) }),
+    config: { ...CONFIG, OWNER_TG_ID: 555, PLATFORM: "vk" },
+    now: () => at, random: () => 0, wall: () => at,
+  });
+  const env = { AI_PROVIDER_KEY: "ключ-из-файла-1234567890" };
+  try {
+    await h.onMessage({ message_id: 1, chat: { id: 555, type: "private" }, from: { id: 555, first_name: "Хозяин", is_bot: false }, text: "напомни через минуту выпить чай" }, { env });
+    sent.length = 0;
+    at += 61_000;
+    // Так её будит бот: `heart.tick` раз в минуту (VK_TICK_EVERY).
+    const out = await h.tick({ env });
+    assert.equal(out.ok, true);
+    assert.equal(sent.length, 1, "напоминание пришло ударом часов, без сообщения");
+    assert.match(sent[0].text, /Напоминаю: выпить чай/u);
+    assert.equal(sent[0].chat_id, 555);
+    // И часы после этого честные: в самопроверке «будят», а не «просыпаюсь только от сообщений».
+    // Ещё один удар через минуту — часы помнят два, и точность у них минутная.
+    at += 60_000;
+    await h.tick({ env });
+    at += 5_000;
+    // «статус» — тот же отчёт, что владелец видит в чате, и его можно спросить в любой момент.
+    const said = [];
+    const talk = createHeart({
+      db,
+      api: { async sendMessage(params) { said.push(params); return { message_id: 9 }; }, async setMessageReaction() { return true; }, async setActivity() { return true; } },
+      fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ choices: [{ message: { content: "Да." } }] }) }),
+      config: { ...CONFIG, OWNER_TG_ID: 555, PLATFORM: "vk" },
+      now: () => at, random: () => 0, wall: () => at,
+    });
+    await talk.onMessage({ message_id: 3, chat: { id: 555, type: "private" }, from: { id: 555, first_name: "Хозяин", is_bot: false }, text: "/status" }, { env });
+    const all = said.map(item => String(item.text ?? "")).join("\n");
+    const line = all.split("\n").find(text => text.startsWith("Будильник: ")) ?? "";
+    assert.match(line, /будят/u, `часы бьют — так и говорю: «${line}»; пришло: ${JSON.stringify(all.slice(0, 160))}`);
   } finally {
     db.close();
     rmSync(folder, { recursive: true, force: true });

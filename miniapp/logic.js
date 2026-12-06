@@ -194,7 +194,9 @@ function catOf(raw, before = null, { first = false } = {}) {
 }
 /** Она из ответа сердца: чем занята, где — и её распорядок (`beats`: реплики состояния, каждая со своим местом). */
 function herOf(raw) {
-  const beats = (Array.isArray(raw?.beats) ? raw.beats : []).filter(beat => beat && typeof beat === "object" && HER_POSES.includes(beat.pose)).slice(0, 8).map(beat => ({ pose: beat.pose, line: text(beat.line) }));
+  // Двенадцать, а не восемь (0.72.19): у «игры» реплик стало девять — семнадцатая строка запаса не должна
+  // пропадать из распорядка только из-за старого потолка. Потолок остаётся: страница не носит бесконечный список.
+  const beats = (Array.isArray(raw?.beats) ? raw.beats : []).filter(beat => beat && typeof beat === "object" && HER_POSES.includes(beat.pose)).slice(0, 12).map(beat => ({ pose: beat.pose, line: text(beat.line) }));
   return { pose: HER_POSES.includes(raw?.pose) ? raw.pose : "desk", key: text(raw?.key, 16), ...(WEARS.includes(raw?.wear) ? { wear: raw.wear } : {}), beats, beat: 0,
     // 0.48.0. `steady` — её день ведёт сердце: первая реплика — то, что она делает сейчас, и сама страница её дальше
     // не ведёт. `face` — мимика: drowsy — клюёт носом.

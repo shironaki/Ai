@@ -123,7 +123,9 @@ async function connect() {
 }
 async function once() {
   if (!longPoll) await connect();
-  const query = new URLSearchParams({ act: "a_check", key: longPoll.key, ts: String(longPoll.ts), wait: "25" });
+  // Срок ожидания — не дольше, чем до следующего удара: иначе часы ждали бы 25 с, пока очередь молчит.
+  const wait = ticking ? Math.min(25, Math.max(1, Math.round(TICK_EVERY))) : 25;
+  const query = new URLSearchParams({ act: "a_check", key: longPoll.key, ts: String(longPoll.ts), wait: String(wait) });
   const response = await fetch(`${longPoll.url}?${query}`).then(body => body.json()).catch(() => null);
   if (!response) return [];
   // Failed 1 — обновить ts; 2 — ключ; 3 — всё соединение. Иначе очередь встанет молча.
@@ -150,9 +152,38 @@ if (mode === "once") {
   db.close();
   process.exit(0);
 }
+/**
+ * Будильник в ВК (0.72.19, идея 217). Телеграмный будильник бьёт по часам платформы; здесь такой нет, но бот и так
+ * живёт на телефоне круглыми сутками — значит, часы у него свои: раз в `VK_TICK_EVERY` секунд (по умолчанию минута)
+ * он зовёт `heart.tick`, и напоминания, отложенные ответы и утренняя сводка приходят в ВК без единого сообщения от
+ * людей. `VK_TICK=0` выключает: тогда бот по-прежнему просыпается только от сообщений.
+ *
+ * Почему это честно. Пока удары идут, `heart.clockLine` сам говорит «будят каждую минуту»; часы живут в той же
+ * памяти (`~/.heart-vk.db`), что и всё остальное, — перезапуск их не сбрасывает, а долгая пауза видна: сердце
+ * compares разницу и не врёт о точности.
+ */
+const TICK_EVERY = Math.max(0, Number(process.env.VK_TICK_EVERY ?? 60) || 0);
+const ticking = TICK_EVERY > 0 && String(process.env.VK_TICK ?? "1") !== "0";
+let lastTick = 0;
+async function tick(force = false) {
+  if (!ticking) return;
+  if (!force && Date.now() - lastTick < TICK_EVERY * 1000) return;
+  lastTick = Date.now();
+  try {
+    const out = await heart.tick({ env: { AI_PROVIDER_KEY: String(process.env.AI_PROVIDER_KEY ?? "").trim() } });
+    if (out?.ok === false && out.code !== "build_mismatch") console.error(`ВК: будильник — ${out.code ?? "без ответа"}`);
+  } catch (error) { console.error(`ВК: будильник не сработал — ${error.message}`); }
+}
+if (ticking) console.log(`ВК: будильник — раз в ${TICK_EVERY} с (VK_TICK=0 выключает).`);
+else console.log("ВК: будильника нет (VK_TICK=0 или VK_TICK_EVERY=0): просыпаюсь только от сообщений.");
+
 for (;;) {
+  // Пока очередь ждёт события до двадцати пяти секунд, часы проверяются до и после ожидания: напоминание не
+  // опаздывает на весь срок Long Poll.
+  await tick();
   const updates = await once().catch((error) => { console.error(`ВК: очередь не прочитана — ${error.message}`); return []; });
   await take(updates);
+  await tick();
   // Держим темп сообщества: не больше двадцати ответов в секунду (docs/VK.md). Пауза — только когда очередь пуста:
   // после пачки `once()` и так ждёт следующего события до двадцати пяти секунд, и лишние 300 мс были платой ни за что
   // (0.72.18: владелец заметил, что бот отвечает «слегка с задержкой»).
