@@ -141,10 +141,11 @@ export function rightsFrames(facts = null) {
  * С 0.21.0 сердце говорит о новой сборке само — первым же сообщением; с 0.22.0
  * — сразу после публикации, не дожидаясь, пока ей кто-нибудь напишет.
  */
-export const BUILD = "0.72.17";
+export const BUILD = "0.72.18";
 
 /** Что изменилось в этой сборке — словами для владельца, не списком коммитов. */
 export const RELEASE_NOTES = Object.freeze([
+  "0.72.18 — в ВК теперь вижу то же, что в Telegram: мозги на месте, краски на месте, ключи из файла доходят — раньше бот отдавал мне урезанные настройки, и я честно писала «мозги: нет» при живом ключе. Про комнату и будильник говорю правду: в ВК их нет, а не «телефон не назвал адрес». И отвечаю быстрее — без лишней паузы после каждого сообщения",
   "0.72.17 — вы вписали ключи ВК в файл на телефоне, а бот их не видел и просил «нужны VK_TOKEN» — это была моя вина: читала только окружение, файл разбирал один phone.sh. Теперь ключи ВК берутся из ~/.heart.env, как всё остальное на телефоне, запуск одной строкой — bash scripts/phone.sh vk, а если чего-то не хватает, я говорю, чего именно, а не прошу вписать заново",
   "0.72.16 — в комнате появилась настоящая кнопка с микрофоном: нажали — говорите, ещё раз — я слушаю и отвечаю; раньше сказать голосом было нечем, и это была моя вина. И румянец наконец на щеках у всех двадцати шести поз — своё место для каждой, а не одно на всех",
   "0.72.15 — лепечу: слова, которых нет записью, я всё равно произношу своим голосом — тихими нотками в такт слогам, вопрос вверх, точка вниз; чужой записи для этого не нужно",
@@ -263,6 +264,13 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
   // A deployment that predates these keys still gets sensible names, never
   // "undefined" in a sentence addressed to a person.
   const NAME = config.NAME ?? "Аи";
+  /**
+   * Откуда сердце говорит (0.72.18). В Telegram — платформа, в ВК — бот на телефоне (`scripts/vk-bot.mjs`). От этого
+   * зависит, что писать в самопроверке: мини-приложение, будильник и мост к сестре есть только у Telegram, и в ВК
+   * «Комната: словами» вместо «телефон не назвал адрес» — не поломка, а правда.
+   */
+  const PLATFORM = config.PLATFORM === "vk" ? "vk" : "telegram";
+  const IN_VK = PLATFORM === "vk";
   const SISTER = config.SISTER_NAME ?? "Юи";
   const SISTER_USERNAME = config.SISTER_BOT_USERNAME ?? "";
   const TZ = config.TIME_ZONE;
@@ -831,11 +839,16 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
     } catch { return false; }
   }
 
-  /** «Печатает…», пока модель думает: молчание в десять секунд похоже на поломку. */
+  /**
+   * «Печатает…», пока модель думает: молчание в десять секунд похоже на поломку. В ВК — `setActivity` (0.72.18,
+   * «в ВК отвечает слегка с задержкой»: точки в беседе показывают, что она не молчит, а думает).
+   */
   async function typing(turn) {
-    if (turn.dry || !has("sendChatAction")) return;
+    if (turn.dry) return;
+    if (!has("sendChatAction") && !has("setActivity")) return;
     try {
-      await api.sendChatAction({ chat_id: turn.chatId, action: "typing", ...(turn.extra.message_thread_id != null ? { message_thread_id: turn.extra.message_thread_id } : {}) });
+      if (has("sendChatAction")) await api.sendChatAction({ chat_id: turn.chatId, action: "typing", ...(turn.extra.message_thread_id != null ? { message_thread_id: turn.extra.message_thread_id } : {}) });
+      else await api.setActivity({ chat_id: turn.chatId });
     } catch { /* индикатор — не ответ */ }
   }
 
@@ -1061,6 +1074,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
    * — настоящий вопрос сестре: «открыт» — это настройка, «ответила» — факт.
    */
   async function bridgeLine({ live = null } = {}) {
+    if (IN_VK) return "только в Telegram: мост живёт в телеграмном канале, из ВК его не слышно — здесь работаю одна";
     if (!abilities.open()) return "мост закрыт — работаю одна";
     const health = await abilities.health().catch(() => ({ silent: false }));
     if (health.silent) return `мост открыт, но ${SISTER} молчит — не жду её до ${clock(health.until)}`;
@@ -1161,6 +1175,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
   }
 
   async function clockLine() {
+    if (IN_VK) return "нет — просыпаюсь от сообщений; в ВК меня будит только бот на телефоне, и он не бьёт по часам";
     const precision = await clockPrecision();
     if (precision.kind === "minute") return "будят каждую минуту — напоминания и сводка приходят в срок";
     if (precision.kind === "hour") return `будят раз в ${spanText(precision.every)} — напоминания могут опоздать на столько же`;
@@ -1316,7 +1331,8 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
       `Словарь: ${PHRASES ? (({ sections, lines }) => `${sections} ${plural(sections, "тема", "темы", "тем")}, ${lines} ${plural(lines, "фраза", "фразы", "фраз")} — на них модель не трачу`)(book.stats()) : "выключен настройкой"}${taughtCount ? ` · выучено от хозяина: ${taughtCount}` : ""} · манеры — ${MANNERS ? "включены" : "выключены"} · память чата — ${CHAT_MEMORY ? "двое суток" : "выключена"}`,
       `Рисование: ${await drawLine(today)}`,
       `Комната: ${await roomStatus()}`,
-      (await appDoor.line().then(line => (line ? `Дверь приложения: ${line}` : ""))),
+      // Дверь — телеграмная: ключ вида «номер канала:секрет» и канал, которого в ВК нет. В ВК строки нет вовсе.
+      IN_VK ? "" : (await appDoor.line().then(line => (line ? `Дверь приложения: ${line}` : ""))),
       `Будильник: ${await clockLine()}`,
       `Чаты и намазы: ${await roundsLine()}`,
       `Праздники: ${await feastStatus()}`,
@@ -2102,6 +2118,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
   }
   /** Строка «Комната» в «статус» и в «я обновилась»: по ней видно, открылось ли мини-приложение. */
   async function roomStatus() {
+    if (IN_VK) return "словами («зайду к тебе») — мини-приложение только в Telegram, ВК страниц не принимает";
     if (!ROOM) return "выключена настройкой";
     if (!PHRASES) return "нет словаря — комнаты нет";
     if (!ROOM_APP) return "словами; мини-приложение выключено настройкой";
