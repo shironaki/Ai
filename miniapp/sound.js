@@ -20,6 +20,42 @@
  *   state()    — «running» (звучит), «suspended» (телефон держит звук до нажатия) или «off».
  * Звук начинается только с нажатия человека: так устроены телефоны.
  */
+/**
+ * Лепет (0.72.15, идея 214): её слова без чужого голоса — по нотке на слог, вопрос вверх, точка вниз. Так «говорят»
+ * герои во многих играх. Годится для любых слов — и словарных, и ответов модели; служб, ключей и записей не нужно.
+ * Считается без звука: `babbling` отдаёт ноты, `babble` (внутри `createSound`) их играет.
+ */
+export const BABLE_MAX = 24;
+/** Слог — гласная с окружающими согласными; «ё» и «й» считаются гласной и согласной по-русски. */
+const SYLLABLES = /[аеёиоуыэюяaeiouy]+/giu;
+/** Высота по настроению: радость выше, грусть ниже, спокойствие посередине. */
+const MOOD_STEP = Object.freeze({ glad: 4, warm: 2, calm: 0, sad: -3, hurt: -4, tired: -2, jealous: -1 });
+export function babbling(text, { mood = "" } = {}) {
+  const words = String(text ?? "").replace(/<[^>]+>/gu, " ").replace(/[*_`~#>|]+/gu, " ").replace(/\s+/gu, " ").trim();
+  if (!words) return [];
+  const base = 262 * 2 ** ((MOOD_STEP[mood] ?? 0) / 12);
+  const notes = [];
+  // Один слог — одна нота. Длинные слова не растягиваются: лепет — фон, а не пересказ.
+  const parts = words.split(/[^\p{L}\p{N}]+/u).filter(Boolean).slice(0, 12);
+  let seed = 0;
+  for (const part of parts) {
+    const count = Math.min(3, Math.max(1, (part.match(SYLLABLES) ?? []).length));
+    for (let at = 0; at < count && notes.length < BABLE_MAX; at += 1) {
+      // Мелодия у неё своя и узнаваемая: ход по кругу [0, 2, 4, 2] от настроения, а не случайность.
+      seed = (seed + 1) % 4;
+      const step = [0, 2, 4, 2][seed] + Math.min(2, part.length % 3);
+      notes.push({ hz: Math.round(base * 2 ** (step / 12)), ms: 140 + (part.length % 3) * 30 });
+    }
+  }
+  if (!notes.length) return [];
+  // Знак в конце ведёт мелодию: «?» — вверх, «.», «!» и «…» — вниз. Без знака — как точка.
+  const end = String(text ?? "").trim().slice(-1);
+  const last = notes.at(-1);
+  const lift = end === "?" || end === "؟" ? 1.5 : 0.62;
+  notes[notes.length - 1] = { ...last, hz: Math.round(last.hz * lift) };
+  return notes;
+}
+
 export function createSound() {
   const Engine = globalThis.AudioContext ?? globalThis.webkitAudioContext;
   if (typeof Engine !== "function") return null;
@@ -352,6 +388,32 @@ export function createSound() {
       return true;
     },
     knows: (name) => spoken.has(name),
+    /**
+     * Лепет (0.72.15, идея 214): слова под рисунком её «голосом» без чужой записи — тихие нотки в такт слогам.
+     * `mood` — её настроение (`glad`, `sad`, …), им мелодия выше или ниже. Обещание: залепетала ли.
+     */
+    babble(text, { mood = "" } = {}) {
+      if (!ctx || ctx.state !== "running" || !bed) return false;
+      const notes = babbling(text, { mood });
+      if (!notes.length) return false;
+      // Своя реплика важнее: пока она говорит записью, лепет не начинается.
+      if (speaking > ctx.currentTime) return false;
+      const out = gain(0);
+      chain(out, filter("lowpass", 1800, 0.3), master);
+      out.gain.setTargetAtTime(0.55, ctx.currentTime, 0.05);
+      let at = ctx.currentTime + 0.04;
+      for (const note of notes) {
+        const tone = ctx.createOscillator(), level = gain(0);
+        tone.type = "sine";
+        tone.frequency.value = note.hz;
+        chain(tone, level, out);
+        shape(level, at, 0.02, note.ms / 1000 * 0.55, note.ms / 1000 * 0.45, 0.22);
+        tone.start(at);
+        tone.stop(at + note.ms / 1000 + 0.06);
+        at += note.ms / 1000 * 0.92;
+      }
+      return true;
+    },
     /**
      * Напевает за делом (0.72.13, идея 212): `her` — её состояние с рисунка (`pose`, `key`). Правда — только когда
      * руки заняты и звук включён; та же работа подряд второй раз не запевается. Обещание: поёт ли сейчас.
