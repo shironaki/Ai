@@ -1,0 +1,124 @@
+#!/usr/bin/env node
+/**
+ * Бот Аи во ВКонтакте — целиком, с телефона, без сервера (0.72.14, идея 217).
+ *
+ * Владелец спросил: «а зачем вообще сервер, если ВК сам даёт помещать и публиковать бота». Никакого сервера и не
+ * нужно: ВК даёт токен сообщества, очередь событий (Bots Long Poll) и `messages.send`; наш код живёт на телефоне —
+ * там же, где дверь и публикация. Память сердца — файл SQLite рядом (`tgcloud/lib/localkit.js`), а не база платформы
+ * Telegram: база платформы доступна только изнутри её облака.
+ *
+ *   VK_TOKEN=… VK_GROUP=… AI_PROVIDER_KEY=… node scripts/vk-bot.mjs        — слушать и отвечать
+ *   VK_TOKEN=… VK_GROUP=… node scripts/vk-bot.mjs --check                   — проверить токен и Long Poll
+ *   VK_TOKEN=… VK_GROUP=… node scripts/vk-bot.mjs --once                    — прочитать очередь один раз
+ *
+ * Ещё настройки (не обязательны): HEART_DB (файл памяти, по умолчанию `~/.heart-vk.db`), VK_OWNER (id человека в ВК,
+ * который для неё хозяин). Ключ модели берётся из окружения телефона — там же, где он у сердца в Telegram.
+ *
+ * Что где: транспорт — `tgcloud/lib/vk.js` (проверен без сети), память — `tgcloud/lib/localkit.js`, сердце — то же
+ * `tgcloud/lib/heart.js`, что у Telegram, без единой правки. Отсюда только сеть ВК и цикл опроса.
+ */
+import { createVk } from "../tgcloud/lib/vk.js";
+import { openLocalDb } from "../tgcloud/lib/localkit.js";
+
+const API = "https://api.vk.com/method";
+const VERSION = "5.199";
+const token = String(process.env.VK_TOKEN ?? "").trim();
+const groupId = Number(process.env.VK_GROUP ?? 0);
+const mode = process.argv.includes("--check") ? "check" : process.argv.includes("--once") ? "once" : "loop";
+
+if (!token || !groupId) {
+  console.error("ВК: нужны VK_TOKEN (токен сообщества с правом messages) и VK_GROUP (номер сообщества). Как их взять — docs/VK.md.");
+  process.exit(2);
+}
+
+/** Один вызов метода ВК. Живёт здесь: в `lib/vk.js` сети нет, и тесты её не ждут. */
+async function method(name, params = {}, { post = false } = {}) {
+  const query = new URLSearchParams({ ...params, access_token: token, v: VERSION });
+  const url = `${API}/${name}`;
+  const response = post
+    ? await fetch(url, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: query })
+    : await fetch(`${url}?${query}`);
+  const body = await response.json().catch(() => ({}));
+  if (body?.error) throw Object.assign(new Error(`ВК ${name}: ${body.error.error_msg}`), { vk: body.error });
+  return body?.response;
+}
+
+const vk = createVk({ token, groupId, api: { send: (params) => method("messages.send", params, { post: true }) } });
+
+if (mode === "check") {
+  try {
+    const info = await method("groups.getById", { group_id: groupId });
+    console.log(`ВК: сообщество — ${info?.groups?.[0]?.name ?? `#${groupId}`}`);
+  } catch (error) { console.error(`ВК: токен или сообщество не приняты — ${error.message}`); process.exit(1); }
+  try {
+    const server = await method("groups.getLongPollServer", { group_id: groupId });
+    console.log(`ВК: Long Poll ${server?.server ? "включён" : "не настроен"}`);
+  } catch (error) { console.error(`ВК: Long Poll не отдаётся — включите его и право «Управление сообществом» — ${error.message}`); process.exit(1); }
+  console.log("ВК: проверка пройдена — можно запускать без --check.");
+  process.exit(0);
+}
+
+// ── сердце и его память ──────────────────────────────────────────────────────
+const { homedir } = await import("node:os");
+const { join } = await import("node:path");
+const file = String(process.env.HEART_DB ?? "").trim() || join(homedir(), ".heart-vk.db");
+const db = await openLocalDb(file);
+const { createHeart } = await import("../tgcloud/lib/heart.js");
+// Ключ модели — через окружение телефона (там он и живёт), в ВК-код не вписывается.
+const heart = createHeart({
+  db,
+  // `chat_id` сердца — это `peer_id` ВК: транспорт и сердце сходятся без перевода.
+  api: { sendMessage: async (params) => { await vk.answer({ peerId: params.chat_id, text: params.text }); return { message_id: 0 }; } },
+  fetchImpl: typeof fetch === "function" ? fetch : null,
+  config: {
+    PHRASES: true,
+    MANNERS: true,
+    CHAT_MEMORY: true,
+    // Хозяин в ВК — отдельный номер человека (номеров из Telegram здесь нет).
+    OWNER_TG_ID: Number(process.env.VK_OWNER ?? 0) || 0,
+    NAME: "Аи",
+  },
+});
+console.log(`ВК: бот слушает сообщество ${groupId}; память — ${file}. Ctrl+C — остановить.`);
+
+// ── очередь Long Poll ────────────────────────────────────────────────────────
+let longPoll = null;
+async function connect() {
+  const server = await method("groups.getLongPollServer", { group_id: groupId });
+  if (!server?.server) throw new Error("Long Poll не включён в настройках сообщества");
+  longPoll = { url: server.server, key: server.key, ts: server.ts };
+}
+async function once() {
+  if (!longPoll) await connect();
+  const query = new URLSearchParams({ act: "a_check", key: longPoll.key, ts: String(longPoll.ts), wait: "25" });
+  const response = await fetch(`${longPoll.url}?${query}`).then(body => body.json()).catch(() => null);
+  if (!response) return [];
+  // Failed 1 — обновить ts; 2 — ключ; 3 — всё соединение. Иначе очередь встанет молча.
+  if (response.failed === 1) { longPoll.ts = response.ts; return []; }
+  if (response.failed === 2) { longPoll.key = (await method("groups.getLongPollServer", { group_id: groupId })).key; return []; }
+  if (response.failed === 3) { await connect(); return []; }
+  longPoll.ts = response.ts;
+  return Array.isArray(response.updates) ? response.updates : [];
+}
+async function take(updates) {
+  for (const event of updates) {
+    const heard = vk.heard(event);
+    if (heard.kind === "message") {
+      try { await heart.onMessage(heard.message, {}); } catch (error) { console.error(`ВК: ход не доигран — ${error.message}`); }
+    } else if (heard.kind === "allow") {
+      // ВК не присылает «открыл диалог»: единственный первый ход — разрешение сообщений. Здороваемся, пока не поздно.
+      try { await vk.answer({ peerId: heard.userId, text: "Привет. Я Аи. Пишите — отвечу." }); } catch { /* второй раз не надо */ }
+    }
+  }
+}
+if (mode === "once") {
+  await take(await once());
+  db.close();
+  process.exit(0);
+}
+for (;;) {
+  const updates = await once().catch((error) => { console.error(`ВК: очередь не прочитана — ${error.message}`); return []; });
+  await take(updates);
+  // Держим темп сообщества: не больше двадцати ответов в секунду (docs/VK.md), — пауза после пачки.
+  await new Promise(done => setTimeout(done, updates.length ? 300 : 1000));
+}
