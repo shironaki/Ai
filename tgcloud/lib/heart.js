@@ -141,10 +141,11 @@ export function rightsFrames(facts = null) {
  * С 0.21.0 сердце говорит о новой сборке само — первым же сообщением; с 0.22.0
  * — сразу после публикации, не дожидаясь, пока ей кто-нибудь напишет.
  */
-export const BUILD = "0.72.15";
+export const BUILD = "0.72.16";
 
 /** Что изменилось в этой сборке — словами для владельца, не списком коммитов. */
 export const RELEASE_NOTES = Object.freeze([
+  "0.72.16 — в комнате появилась настоящая кнопка с микрофоном: нажали — говорите, ещё раз — я слушаю и отвечаю; раньше сказать голосом было нечем, и это была моя вина. И румянец наконец на щеках у всех двадцати шести поз — своё место для каждой, а не одно на всех",
   "0.72.15 — лепечу: слова, которых нет записью, я всё равно произношу своим голосом — тихими нотками в такт слогам, вопрос вверх, точка вниз; чужой записи для этого не нужно",
   "0.72.14 — моя память теперь живёт и вне Telegram: тот же файл-таблица на телефоне, и весь я запускаюсь с него — значит, во ВКонтакте я могу жить без сервера, как вы и сказали",
   "0.72.13 — напеваю за делом: пока руки заняты (убираю, поливаю, танцую, кормлю Байта), в комнате тихо звучит моя мелодия без слов; заговорила или заиграла колонка — смолкаю",
@@ -1656,8 +1657,13 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
           `Я ${NAME}. Разговариваю, помню то, что обещала помнить, и учусь на поправках. Я не человек: слова подбирает языковая модель, а память, отношения и решения — мои собственные правила.`));
       case "version":
         return say(turn, `Сердце: ${BUILD}.${owner(actorId) ? " Подробности — «статус»." : ""}`);
-      case "news":
-        return say(turn, [`Что во мне нового (сборка ${BUILD}):`, "", ...RELEASE_NOTES.map(line => `• ${line};`)].join("\n").replace(/;$/u, "."));
+      case "news": {
+        // Заметки растут с каждой сборкой: показываются свежие, а старые — в журнале. Иначе ответ уезжает второй частью,
+        // и «что нового» звучит двумя сообщениями подряд (0.72.16).
+        const fresh = RELEASE_NOTES.slice(0, NOTES_IN_MESSAGE);
+        return say(turn, [`Что во мне нового (сборка ${BUILD}):`, "", ...fresh.map(line => `• ${line};`),
+          ...(RELEASE_NOTES.length > fresh.length ? [`(ещё ${RELEASE_NOTES.length - fresh.length} — в docs/JOURNAL.md)`] : [])].join("\n").replace(/;$/u, "."));
+      }
       case "status":
         return diagnostic(turn);
       case "brains_check":
@@ -2581,7 +2587,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
     herState, herStep, keepsakes, keepThread, lightAt, lineAt, LISTED_EVERY_MS, localParts, mannerFor, MILESTONES,
     minutesNow, missedEvents, MUSIC_MS, musicNow, now, OOPS_EVERY_MS, OOPS_KEEP, owner, ownThings, partOfDay,
     PHRASES, plantState, QUIET_MS, quietLeft, RECENT_MAX, reportCrash, room, ROOM_APP, ROOM_FRESH_MS, ROOM_ITEMS,
-    ROOM_TALK, roomThought, roomPhoto, planSet,
+    ROOM_TALK, roomThought, roomPhoto, roomHeard, planSet,
     ROOM_NOTES, ROOM_OOPS_KEY, ROOM_POOL, ROOM_RECENT_KEY, ROOM_SAID, roomBox, roomCared, roomLine, roomLines,
     roomSeed, roomSky, roomThings, sceneByKey, sceneLook, stageLine, stageNow, store, taught, tidyNote, voiceCtx,
     voiced, WEAR_WORD, wearNow, WINDOW_WATCH_MS, windowLine, wornNow, zoneOf,
@@ -7589,6 +7595,35 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
         detail: `${sense === "hearing" ? "слух" : "зрение"} (${model}) не ответил${sense === "hearing" ? "" : "о"}: ${result.code}${result.status ? `, HTTP ${result.status}` : ""}`,
       });
     } catch { /* отчёт не важнее ответа */ }
+  }
+
+  /**
+   * Сказать голосом прямо в комнате (0.72.16): страница записывает короткую запись (до минуты) и присылает её
+   * сердцу этим путём, а не из Telegram: файла в чате нет. Слух — тот же самый (`senses.hear`, ключ хозяина) и
+   * разговор тот же, что у слов: дверь кладёт запись во временное хранилище и отдаёт её `listen` как обычную.
+   * `{ ok, text }` или `{ ok: false, code }` — отказ уже словами, какие страница и скажет. Отметку о сроке слуха
+   * `listen` ставит сам, как за голосовое в чате.
+   */
+  async function roomHeard(turn, clip) {
+    const seconds = Math.max(1, Math.min(MAX_VOICE_SECONDS, Math.round(Number(clip?.seconds) || 1)));
+    const type = String(clip?.type ?? "");
+    const kind = { "audio/webm": "webm", "audio/ogg": "ogg", "audio/mp4": "m4a", "audio/mpeg": "mp3", "audio/wav": "wav" }[type.split(";")[0]] ?? "webm";
+    const bytes = fromBase64(clip?.audio);
+    if (!bytes.length) return { ok: false, code: "download_failed" };
+    if (bytes.length > MAX_FILE_BYTES) return { ok: false, code: "too_big" };
+    // Сколько она слушала — по той же мере, что и голосовое: хозяину без счёта, гостю двадцать минут в сутки.
+    const quotaKey = `heart:heard:${dayOf(now())}:${turn.actorId}`;
+    const mine = owner(turn.actorId);
+    const used = mine ? 0 : Number((await store.get(quotaKey).catch(() => null))?.s) || 0;
+    if (!mine && used + seconds > HEAR_DAILY) return { ok: false, code: "quota" };
+    const heard = await senses.hearBytes(bytes, { apiKey: await resolveKey(turn.ctx), filename: `room.${kind}`, type: type.split(";")[0] });
+    if (!heard.ok) {
+      await senseFault("hearing", heard);
+      return heard;
+    }
+    if (!mine) await store.set(quotaKey, { s: used + seconds }).catch(() => false);
+    pulse.bump("heard");
+    return { ok: true, text: heard.text, seconds };
   }
 
   /**

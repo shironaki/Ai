@@ -1127,16 +1127,16 @@ async function dress() {
  * ничего не уходит. Пока идёт запрос, гаснет кнопка, а не поле: погасшее поле закрыло бы клавиатуру. Ответ пришёл —
  * поле пустое; не пришёл — слова остаются в нём, «Попробовать ещё раз» шлёт их же с тем же номером.
  */
-async function talk() {
+async function talk(voice = null) {
   const field = $("word");
   if (!field || !state.ready || state.busy || acting || typeof logic.applySay !== "function" || typeof logic.demoSay !== "function") return;
-  const words = logic.wordsOf(field.value);
+  const words = voice ? "…" : logic.wordsOf(field.value);
   if (!words) return;
   scheduleTurn();
   // Пока ответа нет, под рисунком — многоточие (0.61.0): видно, что слово услышано и она думает.
   state = { ...state, busy: "say", ...(state.demo ? {} : { said: "…", tone: "" }) };
   paint();
-  const ask = async () => await send({ do: "say", text: words }, () => talk());
+  const ask = async () => await send(voice ? { do: "say", text: "", voice } : { do: "say", text: words }, () => talk(voice));
   let result = state.demo ? logic.demoSay(state, words) : await ask();
   // 0.61.0 (идея 204, шаг 3). На то, чего нет в словаре, отвечает модель — бывает, дольше, чем страница ждёт один
   // запрос. Тогда сердце говорит «ещё думаю» (`pending`): её слова об этом встают под рисунком, кнопка погашена, а
@@ -1153,11 +1153,99 @@ async function talk() {
   // Повтор того же номера у слова — тот же её ответ, а не «комната как она есть»: `repeated` здесь не нужен.
   state = logic.applySay(state, result);
   if (result?.ok === true) field.value = "";
+  // Сказала голосом (0.72.16): под её ответом — что было расслышано, чтобы было видно, правильно ли услышала.
+  if (result?.ok === true && voice && typeof result.heard === "string" && result.heard) state = { ...state, said: `${state.said}\n\n🎤 «${result.heard}»` };
   paint();
   buzz(result?.ok === true ? "light" : "error");
   // Слово её разбудило (0.58.0): рисунок перечитывается сразу — она уже не спит, а сидит в кресле сонная.
   if (result?.ok === true && result.woke === true) { speak("woke"); tick(); }
 }
+// ── Сказать голосом (0.72.16) ────────────────────────────────────────────────
+// Сообщение владельца: «я так и не понял, как сказать в комнату, там же нет ничего связанного с микрофоном». До этой
+// сборки голос в комнату шёл только голосовым в чате: поле слов принимало буквы, а записи не было ниоткуда. Теперь в
+// самой комнате есть кнопка с микрофоном: нажали — говорит человек, нажали ещё раз — запись уходит сердцу тем же
+// путём, что и слова (`do: "say"`, поле `voice`); расслышанное сердце отвечает как обычное слово. Тихо ничего не
+// уходит: кончилась минута — запись закрывается и уходит сама.
+/** Сколько секунд пишет одна запись: дольше минуты сердце в комнате не слушает. */
+const VOICE_SECONDS = 60;
+/** Чем пишет телефон; что он умеет — выясняется опытом, в порядке предпочтения (изоляту и старому WebView нужен свой). */
+const VOICE_TYPES = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus", "audio/mp4", ""];
+let recorder = null, recorded = [], recordStart = 0, recordTimer = 0;
+const voiceAble = () => typeof window.MediaRecorder === "function" && typeof navigator?.mediaDevices?.getUserMedia === "function";
+/** Сказать голосом: писать запись — или послать уже записанную (второе нажатие). */
+async function speakIt() {
+  const button = $("mic"), field = $("word");
+  if (!button || !state.ready || state.busy || acting) return;
+  if (recorder && recorder.state === "recording") { stopVoice(); return; }
+  if (!voiceAble() || !canCall || state.demo) {
+    // Витрина и браузер без записи: голос здесь не пишется — пусть скажет словами, поле рядом.
+    state = { ...state, tone: "warn", said: "Голосом здесь не записать: телефон не даёт комнате микрофон. Скажите словами — поле рядом." };
+    paint();
+    return;
+  }
+  const mime = VOICE_TYPES.find(kind => !kind || (window.MediaRecorder.isTypeSupported?.(kind) ?? false)) ?? "";
+  let stream = null;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch {
+    state = { ...state, tone: "warn", said: "Микрофон закрыт: разрешите комнате слушать — и нажмите кнопку ещё раз." };
+    paint();
+    return;
+  }
+  recorded = [];
+  try { recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : {}); } catch { stream.getTracks().forEach(track => track.stop()); recorder = null; }
+  if (!recorder) {
+    state = { ...state, tone: "warn", said: "Этот телефон не умеет записывать голос для комнаты. Скажите словами." };
+    paint();
+    return;
+  }
+  const stop = () => { if (recorder && recorder.state === "recording") recorder.stop(); };
+  recorder.addEventListener("dataavailable", (event) => { if (event.data && event.data.size) recorded.push(event.data); });
+  recorder.addEventListener("stop", () => {
+    clearTimeout(recordTimer);
+    stream.getTracks().forEach(track => track.stop());
+    const seconds = Math.max(1, Math.min(VOICE_SECONDS, Math.round((Date.now() - recordStart) / 1000)));
+    const type = recorded[0]?.type || recorder?.mimeType || mime || "audio/webm";
+    const clip = new Blob(recorded, { type });
+    recorder = null; recorded = [];
+    button.setAttribute("aria-pressed", "false");
+    if (clip.size < 400) { // тишина: короче полусекунды звука — нечего слушать
+      state = { ...state, tone: "warn", said: "Совсем тихо вышло: ничего не записалось. Нажмите микрофон и скажите ещё раз." };
+      paint();
+      return;
+    }
+    if (clip.size > 900_000) {
+      state = { ...state, tone: "warn", said: "Запись вышла тяжёлой — такую я не разберу. Скажите короче." };
+      paint();
+      return;
+    }
+    readClip(clip, seconds).then((audio) => { if (audio) talk(audio ? { audio, type, seconds } : null); })
+      .catch(() => { state = { ...state, tone: "warn", said: "Запись не собралась. Нажмите микрофон и скажите ещё раз." }; paint(); });
+  });
+  recorder.start(250);
+  recordStart = Date.now();
+  recordTimer = setTimeout(stop, VOICE_SECONDS * 1000);
+  button.setAttribute("aria-pressed", "true");
+  state = { ...state, tone: "", said: `Слушаю… Говорите — и нажмите ещё раз (до ${VOICE_SECONDS} секунд).` };
+  paint();
+  field?.blur();
+  buzz("light");
+}
+/** Кончила говорить: закрыть запись — она уйдёт сердцу сама (`recorder.stop()`, событие `stop`). */
+function stopVoice() {
+  if (recorder && recorder.state === "recording") recorder.stop();
+}
+/** Запись — base64: сердце присылают её вместе со словами, а не файлом в чате (у изолята нет ни `Blob`, ни `FileReader`). */
+function readClip(clip, seconds) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = String(reader.result ?? ""), comma = text.indexOf(",");
+      resolve(comma > 0 ? { audio: text.slice(comma + 1), seconds } : null);
+    };
+    reader.onerror = () => reject(reader.error ?? new Error("reader"));
+    reader.readAsDataURL(clip);
+  });
+}
+
 /** Поле для слов видно, когда комната открыта и она не спрашивает про чай; кнопка гаснет, пока что-то делается. */
 function paintWords() {
   const form = $("words"), button = $("wordSend");
@@ -1544,6 +1632,7 @@ $("storyNext")?.addEventListener("click", () => tell());
 $("wear")?.addEventListener("click", () => dress());
 $("brew")?.addEventListener("click", () => steep());
 $("words")?.addEventListener("submit", (event) => { event.preventDefault(); talk(); });
+$("mic")?.addEventListener("click", () => speakIt());
 $("teas")?.addEventListener("click", (event) => {
   const kind = event.target instanceof Element ? event.target.closest("[data-tea]")?.dataset.tea : null;
   if (kind && state.ready && !state.busy && !acting) care("tea", { kind });
@@ -1569,8 +1658,10 @@ if (canSound && soundKept()) document.addEventListener("pointerdown", () => { if
 function rest() {
   resting = true;
   restedAt = Date.now();
-  for (const timer of [turnTimer, tickTimer, frameTimer, tuneTimer, retryTimer]) clearTimeout(timer);
+  for (const timer of [turnTimer, tickTimer, frameTimer, tuneTimer, retryTimer, recordTimer]) clearTimeout(timer);
   clearInterval(quietTimer);
+  // Запись голосом свёрнутой страницы не переживает: микрофон закрывается, запись не уходит (0.72.16).
+  if (recorder && recorder.state === "recording") recorder.stop();
   document.documentElement.classList.add("resting");
   try { sound?.off(); } catch { /* звук не важнее комнаты */ }
 }

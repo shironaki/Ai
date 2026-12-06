@@ -20,6 +20,13 @@ export const SAY_THINK_MS = 90_000;
 export const SAY_POLL_S = 3;
 /** Снимок в чат (0.62.0): предел картинки в знаках base64 (около 450 КБ) и как часто можно — раз в минуту. */
 export const PHOTO_MAX = 600_000;
+/**
+ * Голос в комнату (0.72.16, сообщение владельца: «я так и не понял, как сказать в комнату, там же нет ничего,
+ * связанного с микрофоном»): запись — base64 в `voice.audio`, до минуты и до шестисот тысяч знаков (около 450 КБ,
+ * как у снимка). Дольше минуты она в комнате не слушает: это слово, а не письмо.
+ */
+export const VOICE_SECONDS = 60;
+export const VOICE_MAX = 600_000;
 export const PHOTO_EVERY_MS = 60_000;
 
 export function createRoomDoor(deps) {
@@ -30,7 +37,7 @@ export function createRoomDoor(deps) {
     herState, herStep, keepsakes, keepThread, lightAt, lineAt, LISTED_EVERY_MS, localParts, mannerFor, MILESTONES,
     minutesNow, missedEvents, MUSIC_MS, musicNow, now, OOPS_EVERY_MS, OOPS_KEEP, owner, ownThings, partOfDay,
     PHRASES, plantState, QUIET_MS, quietLeft, RECENT_MAX, reportCrash, room, ROOM_APP, ROOM_FRESH_MS, ROOM_ITEMS,
-    ROOM_TALK, roomThought, roomPhoto, planSet,
+    ROOM_TALK, roomThought, roomPhoto, roomHeard, planSet,
     ROOM_NOTES, ROOM_OOPS_KEY, ROOM_POOL, ROOM_RECENT_KEY, ROOM_SAID, roomBox, roomCared, roomLine, roomLines,
     roomSeed, roomSky, roomThings, sceneByKey, sceneLook, stageLine, stageNow, store, taught, tidyNote, voiceCtx,
     voiced, WEAR_WORD, wearNow, WINDOW_WATCH_MS, windowLine, wornNow, zoneOf,
@@ -57,7 +64,7 @@ export function createRoomDoor(deps) {
       const manner = await mannerFor(userId).catch(() => null);
       if (manner?.blocked) return refuse("closed", "Дверь закрыта. Это решение можно обсудить с владельцем.");
       // Мини-приложение открывается только в личке: здесь можно всё, что можно наедине.
-      const turn = { actorId: userId, chatId: userId, isPrivate: true, inGroup: false, manner, extra: {}, app: true };
+      const turn = { actorId: userId, chatId: userId, isPrivate: true, inGroup: false, manner, extra: {}, app: true, ctx };
       const zone = zoneOf(turn);
       const today = calendarDate(now(), zone);
       const feel = await feelFor(turn).catch(() => null) ?? feelingNow({ now: now(), timeZone: zone, userId });
@@ -584,8 +591,26 @@ export function createRoomDoor(deps) {
         // чат (`keepThread`). Чего в словаре нет — с 0.61.0 отвечает модель (ниже); выключено настройкой или мысли на
         // день вышли — говорит, что об этом лучше в чате. В чат отсюда ничего не уходит. Умения чата («напомни»,
         // «нарисуй», «статус») здесь не работают: такие слова уходят модели как обычная реплика.
-        const words = (typeof input?.text === "string" ? input.text : "").replace(/\s+/gu, " ").trim();
-        if (!words) return refuse("empty", "Слов не вижу. Напишите — и я отвечу.");
+        // Сказано голосом (0.72.16): страница записала короткую запись кнопкой с микрофоном — она приходит сюда
+        // вместе со словами (`voice`). Слух — тот же, что у голосового в чате; расслышанное и есть сказанное. Не
+        // расслышала — говорит об этом сама и просит повторить или написать.
+        const clip = input?.voice && typeof input.voice === "object" ? input.voice : null;
+        const audio = typeof clip?.audio === "string" ? clip.audio : "";
+        let words = (typeof input?.text === "string" ? input.text : "").replace(/\s+/gu, " ").trim();
+        let heard = null;
+        if (audio) {
+          if (audio.length > VOICE_MAX) return refuse("big", "Запись слишком тяжёлая — такую я не разберу. Скажите короче.");
+          if (Number(clip?.seconds) > VOICE_SECONDS) return refuse("long", "Дольше минуты я в комнате не слушаю. Скажите короче — или напишите.");
+          heard = await roomHeard(turn, { audio, type: String(clip?.type ?? ""), seconds: Number(clip?.seconds) || 1 });
+          if (!heard.ok) {
+            const why = heard.code === "quota" ? "На сегодня я наслушалась — до завтра лучше словами."
+              : heard.code === "empty" ? "Не расслышала: тихо или пусто вышло. Скажите ещё раз — или напишите."
+                : "Не расслышала: слух сейчас не отвечает. Скажите ещё раз — или напишите.";
+            return refuse(heard.code === "quota" ? "quota" : "unheard", why);
+          }
+          words = heard.text;
+        }
+        if (!words) return refuse("empty", audio ? "Не расслышала: тихо или пусто вышло. Скажите ещё раз — или напишите." : "Слов не вижу. Напишите — и я отвечу.");
         if (words.length > SAY_MAX) return refuse("long", "Так много сразу я здесь не разберу. Длинное — в чате: там отвечу как следует.");
         const own = await taught.match(words).catch(() => null);
         const names = own ? null : book.match(words);
@@ -620,18 +645,20 @@ export function createRoomDoor(deps) {
           const told = yawn ? `${yawn} ${said}` : said;
           // Ответ — в ту же запись, под тот же номер: страница, которая не дождалась, получит его повтором.
           await room.amend(userId, today, (state) => (!once.id || state.word?.id === once.id ? { ...state, word: { id: once.id, a: told.slice(0, 600), t: now(), ...(thought.text ? { m: 1 } : {}) } } : null));
-          return { ok: true, do: op, build: BUILD, line: spoken(told), known: false, ...(thought.text ? { model: true } : {}), ...(slept ? { woke: true } : {}) };
+          return { ok: true, do: op, build: BUILD, line: spoken(told), known: false, ...(thought.text ? { model: true } : {}), ...(slept ? { woke: true } : {}), ...(audio && heard ? { heard: heard.text } : {}) };
         }
         const raw = yawn ? `${yawn} ${plain}` : plain;
         const done = await room.word(userId, { ...once, answer: raw, wake: slept });
+        // Сказано голосом (0.72.16) — страница показывает и то, что было расслышано: видно, правильно ли услышала.
+        const heardNote = audio && heard.text ? { heard: heard.text } : {};
         // Повтор того же номера: тот же ответ, без второй записи в нить.
-        if (done.repeat) return { ok: true, do: op, build: BUILD, line: spoken(done.answer || raw), known: Boolean(found), repeat: true };
+        if (done.repeat) return { ok: true, do: op, build: BUILD, line: spoken(done.answer || raw), known: Boolean(found), repeat: true, ...heardNote };
         { const other = await instead(done); if (other) return other; }
         if (found) {
           await keepThread(turn, words, raw);
           if (names) await store.set(`heart:said:${userId}`, { t: plain, at: now() }).catch(() => false);
         }
-        return { ok: true, do: op, build: BUILD, line: spoken(raw), known: Boolean(found), ...(slept ? { woke: true } : {}) };
+        return { ok: true, do: op, build: BUILD, line: spoken(raw), known: Boolean(found), ...(slept ? { woke: true } : {}), ...heardNote };
       }
       if (op === "oops") {
         // Журнал ошибок страницы (0.49.0): три последние записи за заход — место, код и короткий текст. Кто зашёл, не

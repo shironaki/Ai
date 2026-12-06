@@ -66,6 +66,14 @@ main[data-state="loading"] .stage { filter: saturate(0.8) brightness(0.94); }
 .words input::placeholder { color: var(--dim); }
 .words input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .words button { flex: none; padding: 10px 14px; }
+/* 0.72.16 — кнопка-микрофон рядом с полем: запись голосом. Пишет — красная и пульсирует (телефон о ней знает
+   только тогда, когда её нажали); занята — гаснет, как и «Сказать». */
+.words .mic { display: flex; align-items: center; justify-content: center; padding: 10px 12px; color: var(--ink); }
+.words .mic[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); animation: listening 1.4s ease-in-out infinite; }
+.words .mic[aria-pressed="true"] svg { animation: micPulse 1.4s ease-in-out infinite; }
+@keyframes listening { 50% { box-shadow: 0 0 0 6px rgba(178, 32, 46, 0.18); } }
+@keyframes micPulse { 50% { transform: scale(1.12); } }
+@media (prefers-reduced-motion: reduce) { .words .mic[aria-pressed="true"], .words .mic[aria-pressed="true"] svg { animation: none; } }
 .choice button { flex: 1 1 0; }
 #scene .picked { margin-top: 8px; color: var(--dim); font-size: 13px; }
 
@@ -395,6 +403,11 @@ button.main { background: var(--accent); border-color: var(--accent); color: var
     <!-- Слово ей (0.57.0, идея 204, шаг второй): отвечает сердце — словарём, как в чате; в чат ничего не уходит. -->
     <form class="words" id="words" hidden>
       <input id="word" type="text" maxlength="200" placeholder="Сказать ей…" aria-label="Сказать Аи" autocomplete="off" enterkeyhint="send">
+      <!-- Сказать голосом (0.72.16, сообщение владельца: «нет ничего связанного с микрофоном»): кнопка записи рядом
+           с полем. Нажали — говорит человек, ещё раз — запись уходит ей; пошла дольше минуты — уходит сама. -->
+      <button type="button" class="mic" id="mic" aria-label="Сказать голосом" aria-pressed="false" title="Сказать голосом">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 3.2a3 3 0 0 1 3 3v5.2a3 3 0 0 1-6 0V6.2a3 3 0 0 1 3-3z" fill="currentColor"/><path d="M6.4 11.2a5.6 5.6 0 0 0 11.2 0M12 16.8v3.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      </button>
       <button type="submit" class="main" id="wordSend">Сказать</button>
     </form>
   </div>

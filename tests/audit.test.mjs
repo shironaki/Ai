@@ -285,8 +285,15 @@ test("аудит 11: о своей сборке и о новом она отве
   assert.equal(last(), `Сердце: ${BUILD}.`);
   await h.onMessage(message("что нового"), KEY);
   assert.match(last(), new RegExp(`сборка ${BUILD.replaceAll(".", "\\.")}`));
-  // Новости — это заметки текущей сборки, слово в слово: модель их не сочиняет.
-  for (const note of RELEASE_NOTES) assert.ok(last().includes(note), note);
+  // Новости — это заметки сборок слово в слово: модель их не сочиняет. С 0.72.16 в ответе — свежие шесть (заметки
+  // растут с каждой сборкой, и полный список уезжал вторым сообщением); остальные — в docs/JOURNAL.md, и ответ об
+  // этом говорит.
+  const fresh = RELEASE_NOTES.slice(0, 6);
+  for (const note of fresh) assert.ok(last().includes(note), note);
+  assert.ok(RELEASE_NOTES.length > fresh.length, "заметки копятся — есть и старые");
+  assert.match(last(), new RegExp(`ещё ${RELEASE_NOTES.length - fresh.length} — в docs/JOURNAL\\.md`), "старые заметки не потеряны: где их искать");
+  const news = sdk().sent.filter(item => /Что во мне нового/u.test(String(item.text))).length;
+  assert.equal(news, 1, "один ответ про новое, а не два: длинный уезжал бы вторым сообщением");
   await h.onMessage(message("кто ты"), KEY);
   assert.match(last(), /Я Аи/);
   assert.equal(chats().length, 0);
