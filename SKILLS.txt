@@ -41,8 +41,8 @@
 #  После правки:  npm run skills   (соберёт tgcloud/lib/data/skills.js)
 # ══════════════════════════════════════════════════════════════════
 
-сборка: 0.72.16
-служебное: parseCommand, parseDuration, parseSpan, parseTarget, parseCatalogue, parseFeed, parseIntent, parseReflection, parseSkills
+сборка: 0.72.17
+служебное: parseCommand, parseDuration, parseSpan, parseTarget, parseCatalogue, parseFeed, parseIntent, parseReflection, parseSkills, parseSettings
 
 == разговор ==
 слова: разговоры, поговорить, общение, манеры, режимы, сцена, сцены, языки, язык, практика, границы

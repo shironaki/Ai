@@ -173,7 +173,7 @@ test("дверь: пустой ответ вместо токена, не выш
     // Сборка без посредника (до 0.54.0) и незнакомый режим — словами.
     rmSync(join(box.phone, "scripts/door-client.mjs"));
     assert.match(box.run("door", ONLY_DOOR).out, /В этой сборке двери приложения ещё нет\./u);
-    assert.match(box.run("dor").out, /Есть: run, check, deploy, tick, once, events, door\./u);
+    assert.match(box.run("dor").out, /Есть: run, check, deploy, tick, once, events, door, vk\./u);
   } finally { box.clean(); }
 });
 

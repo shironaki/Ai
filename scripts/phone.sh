@@ -59,7 +59,7 @@
 set -u
 
 main() {
-  local MODE="${1:-run}"
+  local MODE="${1:-run}" VK_ARG="${2:-}"
   # Второе слово режима «door» — токен нового бота двери (можно и без него: спросят).
   local DOOR_ARG="${2:-}"
   # REPO, LIVE, LIVE_CLEAN, LOCK, LOCKED, NAP — не local: ими пользуется уборка
@@ -1137,6 +1137,11 @@ HEART_BRANCH=$BRANCH
 # «bash scripts/phone.sh door»: токен своего бота двери и «номер канала:секрет».
 # DOOR_BOT_TOKEN=
 # KEY_DOOR=
+# ВКонтакте (docs/VK.md, пять шагов в интерфейсе ВК). Нужны две строки, третья —
+# чтобы она знала вас и там. Запуск: bash scripts/phone.sh vk
+# VK_TOKEN=
+# VK_GROUP=
+# VK_OWNER=
 EOF
     ) 2>/dev/null
   }
@@ -1539,8 +1544,24 @@ EOF
           echo "Пришлите эти строки в чат разработки." ;;
       esac
       return 0 ;;
+    vk)
+      # Бот ВКонтакте целиком с телефона (0.72.17): ключи уже прочитаны из файла (`load_env`), запуск — одной строкой.
+      # `bash scripts/phone.sh vk` — проверить и слушать; `bash scripts/phone.sh vk check` — только проверить.
+      command -v termux-wake-lock > /dev/null 2>&1 && termux-wake-lock
+      sync || true
+      if [ "${VK_ARG:-}" = "check" ] || [ "${VK_ARG:-}" = "проверка" ]; then
+        node "$REPO/scripts/vk-bot.mjs" --check
+        local checked=$?
+        command -v termux-wake-unlock > /dev/null 2>&1 && termux-wake-unlock
+        return "$checked"
+      fi
+      # Слушающий цикл живёт, пока его не остановят (Ctrl+C): дом и бот ВК — два разных процесса.
+      node "$REPO/scripts/vk-bot.mjs"
+      local vk_code=$?
+      command -v termux-wake-unlock > /dev/null 2>&1 && termux-wake-unlock
+      return "$vk_code" ;;
     run) ;;
-    *) echo "Не знаю режима «$MODE». Есть: run, check, deploy, tick, once, events, door." >&2; return 1 ;;
+    *) echo "Не знаю режима «$MODE». Есть: run, check, deploy, tick, once, events, door, vk." >&2; return 1 ;;
   esac
 
   if [ -z "$TOKEN" ] && [ "$CHANNEL_ALARM" = 0 ]; then

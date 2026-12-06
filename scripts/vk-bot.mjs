@@ -19,15 +19,19 @@
  */
 import { createVk } from "../tgcloud/lib/vk.js";
 import { openLocalDb } from "../tgcloud/lib/localkit.js";
+import { loadSettings, vkTroubleText } from "../tgcloud/lib/settings.js";
 
+// Настройки — из `~/.heart.env`, как у всего телефона (0.72.17, сообщение владельца: «я же указал и группу, и токен и
+// владельца» — указал, а скрипт смотрел только в окружение). Окружение сильнее файла.
+const settings = loadSettings();
 const API = "https://api.vk.com/method";
 const VERSION = "5.199";
 const token = String(process.env.VK_TOKEN ?? "").trim();
 const groupId = Number(process.env.VK_GROUP ?? 0);
 const mode = process.argv.includes("--check") ? "check" : process.argv.includes("--once") ? "once" : "loop";
 
-if (!token || !groupId) {
-  console.error("ВК: нужны VK_TOKEN (токен сообщества с правом messages) и VK_GROUP (номер сообщества). Как их взять — docs/VK.md.");
+if (!token || !Number.isSafeInteger(groupId) || groupId <= 0) {
+  console.error(vkTroubleText({ loaded: settings }));
   process.exit(2);
 }
 
@@ -46,6 +50,8 @@ async function method(name, params = {}, { post = false } = {}) {
 const vk = createVk({ token, groupId, api: { send: (params) => method("messages.send", params, { post: true }) } });
 
 if (mode === "check") {
+  console.log(`ВК: настройки — ${settings.found ? settings.file : "только окружение"}${settings.loaded.length ? ` (из файла: ${settings.loaded.filter(name => /^VK_|^AI_/u.test(name)).join(", ") || "ничего нового"})` : ""}`);
+  console.log(`ВК: сообщество ${groupId}${Number(process.env.VK_OWNER ?? 0) > 0 ? `, хозяин — ${process.env.VK_OWNER}` : " (VK_OWNER не задан: хозяина в ВК не будет)"}`);
   try {
     const info = await method("groups.getById", { group_id: groupId });
     console.log(`ВК: сообщество — ${info?.groups?.[0]?.name ?? `#${groupId}`}`);
