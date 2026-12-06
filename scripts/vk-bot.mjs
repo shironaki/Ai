@@ -24,6 +24,30 @@ import { loadSettings, vkTroubleText } from "../tgcloud/lib/settings.js";
 // Настройки — из `~/.heart.env`, как у всего телефона (0.72.17, сообщение владельца: «я же указал и группу, и токен и
 // владельца» — указал, а скрипт смотрел только в окружение). Окружение сильнее файла.
 const settings = loadSettings();
+const { CONFIG } = await import("../tgcloud/lib/config.js");
+const { extraKeysFromEnv } = await import("../tgcloud/lib/settings.js");
+const spare = extraKeysFromEnv();
+/**
+ * Настройки — полные, те же, что у сердца в Telegram (0.72.18). До этой правки бот передавал урезанный набор из
+ * пяти строк, и сердце честно писало в самопроверке «Мозги: нет — ключ провайдера не задан», хотя ключ был: имени
+ * модели (`AI_MODEL`) в настройках не было вовсе, а вместе с ним пропадали запасные провайдеры, часовой пояс и
+ * сводка. Владелец читал это как «в ВК я глупее», и был прав.
+ *
+ * Что меняется для ВК: хозяин — `VK_OWNER` (номера из Telegram в ВК не значат ничего), и всё, что умеет только
+ * Telegram (мини-приложение, будильник платформы, мост к сестре), сердце в отчёте называет честно — по `PLATFORM`.
+ */
+const PHONE_CONFIG = {
+  ...CONFIG,
+  OWNER_TG_ID: Number(process.env.VK_OWNER ?? 0) || 0,
+  PLATFORM: "vk",
+  NAME: CONFIG.NAME ?? "Аи",
+  // Запасные ключи и рисунок — из `~/.heart.env` (`KEY_GIGACHAT`, `KEY_CLOUDFLARE`, `AI_EXTRA_KEYS`): бот публикацию
+  // не делает, а `lib/secrets.js` в git пуст, так что эти строки — единственный источник.
+  AI_EXTRA_KEYS: spare.keys,
+  SEARCH_KEYS: { tavily: spare.keys.tavily, exa: spare.keys.exa, you: spare.keys.you },
+  DRAW_KEY: spare.keys.cloudflare,
+};
+
 const API = "https://api.vk.com/method";
 const VERSION = "5.199";
 const token = String(process.env.VK_TOKEN ?? "").trim();
@@ -53,6 +77,10 @@ if (mode === "check") {
   // Ключ модели сердце ждёт в контексте хода (`ctx.env`); здесь видно, будет ли он там, — значение не печатается.
   const model = String(process.env.AI_PROVIDER_KEY ?? "").trim();
   console.log(`ВК: ключ модели — ${model ? "есть" : "не задан: разговор будет отвечать отказом «ключ не вписан», попробуйте bash scripts/phone.sh check"}`);
+  // Запасные ключи с телефона (0.72.18): до этой правки бот их не читал, и отчёт честно писал «краски: ключа нет».
+  const spareNames = Object.keys(spare.keys);
+  console.log(`ВК: запасные ключи — ${spareNames.length ? spareNames.join(", ") : "нет (KEY_GIGACHAT, KEY_CLOUDFLARE, AI_EXTRA_KEYS — необязательны)"}${spare.bad.length ? `; не похожи на ключ: ${spare.bad.join(", ")}` : ""}`);
+  console.log(`ВК: мозги (настройки) — ${PHONE_CONFIG.AI_MODEL ?? "модель не задана"}${Array.isArray(PHONE_CONFIG.AI_MODELS) && PHONE_CONFIG.AI_MODELS.length ? ` · запасные: ${PHONE_CONFIG.AI_MODELS.join(", ")}` : ""}`);
   console.log(`ВК: настройки — ${settings.found ? settings.file : "только окружение"}${settings.loaded.length ? ` (из файла: ${settings.loaded.filter(name => /^VK_|^AI_/u.test(name)).join(", ") || "ничего нового"})` : ""}`);
   console.log(`ВК: сообщество ${groupId}${Number(process.env.VK_OWNER ?? 0) > 0 ? `, хозяин — ${process.env.VK_OWNER}` : " (VK_OWNER не задан: хозяина в ВК не будет)"}`);
   try {
@@ -73,20 +101,16 @@ const { join } = await import("node:path");
 const file = String(process.env.HEART_DB ?? "").trim() || join(homedir(), ".heart-vk.db");
 const db = await openLocalDb(file);
 const { createHeart } = await import("../tgcloud/lib/heart.js");
-// Ключ модели — через окружение телефона (там он и живёт), в ВК-код не вписывается.
 const heart = createHeart({
   db,
   // `chat_id` сердца — это `peer_id` ВК: транспорт и сердце сходятся без перевода.
-  api: { sendMessage: async (params) => { await vk.answer({ peerId: params.chat_id, text: params.text }); return { message_id: 0 }; } },
-  fetchImpl: typeof fetch === "function" ? fetch : null,
-  config: {
-    PHRASES: true,
-    MANNERS: true,
-    CHAT_MEMORY: true,
-    // Хозяин в ВК — отдельный номер человека (номеров из Telegram здесь нет).
-    OWNER_TG_ID: Number(process.env.VK_OWNER ?? 0) || 0,
-    NAME: "Аи",
+  api: {
+    sendMessage: async (params) => { await vk.answer({ peerId: params.chat_id, text: params.text }); return { message_id: 0 }; },
+    // «Печатает…» (0.72.18): ВК умеет `messages.setActivity` — точка в заголовке беседы, пока она думает.
+    setActivity: async (params) => { await method("messages.setActivity", { peer_id: params.chat_id, type: "typing", group_id: groupId }, { post: true }); return true; },
   },
+  fetchImpl: typeof fetch === "function" ? fetch : null,
+  config: PHONE_CONFIG,
 });
 console.log(`ВК: бот слушает сообщество ${groupId}; память — ${file}. Ctrl+C — остановить.`);
 
@@ -129,6 +153,8 @@ if (mode === "once") {
 for (;;) {
   const updates = await once().catch((error) => { console.error(`ВК: очередь не прочитана — ${error.message}`); return []; });
   await take(updates);
-  // Держим темп сообщества: не больше двадцати ответов в секунду (docs/VK.md), — пауза после пачки.
-  await new Promise(done => setTimeout(done, updates.length ? 300 : 1000));
+  // Держим темп сообщества: не больше двадцати ответов в секунду (docs/VK.md). Пауза — только когда очередь пуста:
+  // после пачки `once()` и так ждёт следующего события до двадцати пяти секунд, и лишние 300 мс были платой ни за что
+  // (0.72.18: владелец заметил, что бот отвечает «слегка с задержкой»).
+  if (!updates.length) await new Promise(done => setTimeout(done, 300));
 }

@@ -130,3 +130,30 @@ export function compactSettings(text = "") {
   if (unread.length) lines.push(`/** Строки, которые не прочитались: ${unread.join(", ")}. */`);
   return `${lines.join("\n")}\n`;
 }
+
+/**
+ * Запасные ключи с телефона: `KEY_GIGACHAT=…`, `KEY_CLOUDFLARE=…` и `AI_EXTRA_KEYS={"gigachat":"…"}` — как у
+ * `scripts/inject-secrets.mjs`. Публикация вписывает их в `lib/secrets.js` только на время отправки и тут же стирает,
+ * поэтому бот с телефона до этой правки жил без них: «Рисование: ключа нет (строка KEY_CLOUDFLARE)», хотя строка была
+ * в `~/.heart.env`. Значения наружу не отдаются — только имена, которые не прошли проверку.
+ */
+export function extraKeysFromEnv(env = process.env) {
+  const keys = {}, bad = [];
+  const keyLike = (value) => /^[\x21-\x7e]{6,}$/u.test(String(value ?? ""));
+  let parsed = {};
+  try { parsed = JSON.parse(String(env.AI_EXTRA_KEYS ?? "{}")); } catch { parsed = {}; }
+  if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+    for (const [name, value] of Object.entries(parsed)) {
+      if (typeof value !== "string" || !value.trim()) continue;
+      if (keyLike(value.trim())) keys[name] = value.trim(); else bad.push(name);
+    }
+  }
+  for (const [name, value] of Object.entries(env)) {
+    const id = name.match(/^KEY_([A-Za-z0-9_]+)$/u)?.[1];
+    if (!id || typeof value !== "string" || !value.trim()) continue;
+    if (keyLike(value.trim())) keys[id.toLowerCase()] = value.trim(); else bad.push(id.toLowerCase());
+  }
+  // Cloudflare — «ID аккаунта:токен»; ключ другого вида рисунок и запасной мозг только сломает.
+  if (keys.cloudflare && !/^[0-9a-f]{32}:[\x21-\x7e]{20,}$/iu.test(keys.cloudflare)) { delete keys.cloudflare; bad.push("cloudflare"); }
+  return { keys, bad: [...new Set(bad)] };
+}
