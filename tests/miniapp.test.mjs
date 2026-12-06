@@ -1771,7 +1771,7 @@ test("страница: папка уходит на платформу файл
   assert.ok(sent < 362_000, `страница без комментариев весит ${sent} байт — открываться должна сразу`);
   // Не облегчилась (телефон об этом скажет) — уйдёт как лежит: и такая не должна разбухать незаметно.
   assert.ok(total < 576_000, `страница с комментариями весит ${total} байт`);
-  assert.ok(statSync(new URL("sound.js", folder)).size < 24_000, "звук — маленький модуль: шум и тон делает сам телефон (напевание, 0.72.13, — ещё четыреста байт)");
+  assert.ok(statSync(new URL("sound.js", folder)).size < 32_000, "звук — маленький модуль: шум и тон делает сам телефон (напевание 0.72.13 и лепет 0.72.15 — ещё четыре тысячи)");
   // Её картинки (0.40.0) — по модулю на спрайт, и ничего больше. Грузится только та, что нужна сейчас (и следующая
   // поза — заранее), поэтому мера у каждой своя; все вместе — чтобы папка не разбухала незаметно: предел растёт
   // вместе с числом картинок, осознанно.
@@ -2634,7 +2634,7 @@ test("0.67.0–0.68.0: строки комнаты её голосом (идея
   assert.match(app, /function greetOnce\(\) \{\n {2}if \(!soundOn \|\| greeted \|\| !state\.ready\) return;\n {2}greeted = true;\n {2}greeting = speak\("greet"\)\.catch\(\(\) => false\)\.then\(\(\) => \{ greeting = null; \}\);\n {2}greeting\.then\(sayLines\);/u);
   assert.match(app, /const fresh = \(sayLines\(\), Date\.now\(\) - sayAt < VOICE_LATE_MS\);\n {2}if \(event !== "greet" && fresh && await saying > 0\) return false;/u);
   assert.match(app, /if \(greeting\) await greeting;/u);
-  assert.match(app, /for \(const name of may \? logic\.linesToSay\(caption, nameOf, \(key\) => now - \(saidAt\.get\(key\) \?\? -Infinity\) < logic\.SAY_AGAIN_MS\) : \[\]\) \{/u);
+  assert.match(app, /const names = may \? logic\.linesToSay\(caption, nameOf, \(key\) => now - \(saidAt\.get\(key\) \?\? -Infinity\) < logic\.SAY_AGAIN_MS\) : \[\];/u);
   assert.match(app, /if \(!soundOn \|\| state\.said !== caption \|\| await sound\.voice\(name, voiceBytes\(line\.src\), true\) !== true\) break;/u);
   // Очередь слов не растёт без конца: длиннее двадцати секунд — новая строка не берётся (три строки подряд — до неё).
   assert.match(read("miniapp/sound.js"), /const free = line \? \(\) => live\(\) && speaking - ctx\.currentTime < 20 : canSpeak;/u);
@@ -2696,6 +2696,71 @@ test("0.72.13: напевает за делом (идея 212) — тихая м
     assert.equal(sound.humming({ pose: "sill" }), true);
     assert.equal(await sound.voice("thanks", new ArrayBuffer(8)), true);
     assert.equal(sound.humming({ pose: "sill" }), true, "после реплики — снова за делом, и снова напевает");
+    sound.off();
+  } finally {
+    try { sound.off(); } catch { /* уже выключен */ }
+    if (kept === undefined) delete globalThis.AudioContext; else globalThis.AudioContext = kept;
+  }
+});
+
+test("0.72.15: лепет (идея 214) — её слова без чужого голоса: по нотке на слог, вопрос вверх, точка вниз", async () => {
+  const { babbling, BABLE_MAX } = await import("../miniapp/sound.js");
+  // Расчёт нот без звука: видно, сколько нот и куда они идут. Это «лепет» — тихие нотки в такт словам.
+  const happy = babbling("Как хорошо, что вы пришли", { mood: "glad" });
+  const sad = babbling("Мне немножко грустно", { mood: "sad" });
+  assert.ok(happy.length >= 4, "на фразу — несколько нот");
+  assert.ok(happy.every(note => note.hz > 60 && note.hz < 1200), "низко и мягко, не пищалка");
+  assert.ok(happy.every(note => note.ms > 40 && note.ms < 400), "нотки короткие");
+  // Наклон мелодии: радость — выше, грусть — ниже (средняя высота).
+  const avg = (notes) => notes.reduce((sum, note) => sum + note.hz, 0) / notes.length;
+  assert.ok(avg(happy) > avg(sad), `радость выше грусти: ${Math.round(avg(happy))} против ${Math.round(avg(sad))}`);
+  // Вопрос — вверх в конце, точка — вниз: так «говорят» герои в играх.
+  const ask = babbling("Правда?", {});
+  const say = babbling("Правда.", {});
+  assert.ok(ask.at(-1).hz > ask[0].hz, "вопрос идёт вверх");
+  assert.ok(say.at(-1).hz < say[0].hz, "точка идёт вниз");
+  // Ничего не сказано — ничего не звучит; очень длинное — не длиннее BABLE_MAX нот.
+  assert.deepEqual(babbling("", {}), []);
+  assert.deepEqual(babbling("   ", {}), []);
+  assert.ok(babbling("слово ".repeat(200), {}).length <= BABLE_MAX);
+  // Тот же текст — та же мелодия: лепет не случайный, а её, узнаваемый.
+  assert.deepEqual(babbling("доброе утро, хозяин", {}), babbling("доброе утро, хозяин", {}));
+  // И живой звук: лепечет, только когда звук включён и это слова под рисунком.
+  const log = [];
+  let ctxMade = null;
+  class FakeNode {
+    constructor(kind) { this.kind = kind; this.gain = { value: 0, setValueAtTime: () => {}, linearRampToValueAtTime: () => {}, exponentialRampToValueAtTime: () => {}, setTargetAtTime: () => {} }; this.frequency = { value: 0, setValueAtTime: () => {}, linearRampToValueAtTime: () => {}, exponentialRampToValueAtTime: () => {} }; this.Q = { value: 0 }; this.type = "sine"; }
+    connect() { return this; } disconnect() {} start(at) { log.push([this.kind, this.frequency?.value ?? 0, at]); } stop() {}
+  }
+  class FakeAudio {
+    constructor() { ctxMade = this; this.currentTime = 0; this.state = "suspended"; this.sampleRate = 8000; this.destination = new FakeNode("dest"); }
+    resume() { this.state = "running"; return Promise.resolve(); }
+    suspend() { this.state = "suspended"; return Promise.resolve(); }
+    createBuffer(channels, length) { const data = new Float32Array(length); return { length, getChannelData: () => data }; }
+    createOscillator() { return new FakeNode("tone"); }
+    createGain() { return new FakeNode("gain"); }
+    createBiquadFilter() { return new FakeNode("filter"); }
+    createBufferSource() { return new FakeNode("buffer"); }
+    decodeAudioData(bytes, done) { done({ duration: 1 }); return Promise.resolve({ duration: 1 }); }
+  }
+  const kept = globalThis.AudioContext;
+  globalThis.AudioContext = FakeAudio;
+  const { createSound } = await import("../miniapp/sound.js");
+  const sound = createSound();
+  try {
+    assert.equal(sound.babble("привет", {}), false, "без звука молчит");
+    assert.equal(await sound.on("calm"), true);
+    log.length = 0;
+    assert.equal(sound.babble("доброе утро", { mood: "glad" }), true);
+    const tones = log.filter(([kind]) => kind === "tone");
+    assert.ok(tones.length >= 4, `нотки зазвучали (${tones.length})`);
+    assert.ok(tones.every(([, , at]) => Number.isFinite(at)), "нотки поставлены на время, а не «как получится»");
+    // Записанная реплика перебивает лепет: не два голоса сразу.
+    assert.equal(await sound.voice("thanks", new ArrayBuffer(8)), true);
+    assert.equal(sound.babble("и ещё раз", {}), false, "пока говорит записью — молчит");
+    // Договорила — снова лепечет (запись в песочнице 1,2 секунды, её время уже двадцатое).
+    ctxMade.currentTime = 20;
+    assert.equal(sound.babble("и ещё раз", {}), true, "договорила — лепечет");
     sound.off();
   } finally {
     try { sound.off(); } catch { /* уже выключен */ }

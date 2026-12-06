@@ -383,7 +383,7 @@ async function speak(event) {
 // (`maySay`). Слова сменились, пока запись грузилась, — устаревшее не звучит. Что прозвучало последним — в
 // `data-said` страницы. Приветствие — один раз за заход, первым: звук включили до того, как комната ответила, —
 // она поздоровается, когда ответит.
-let sayFor = "", sayAt = 0, saying = Promise.resolve(0), greeting = null;
+let sayFor = "", sayAt = 0, saying = Promise.resolve(0), greeting = null, heardOnce = false;
 const saidAt = new Map();
 function greetOnce() {
   if (!soundOn || greeted || !state.ready) return;
@@ -397,6 +397,7 @@ function sayLines() {
   if (!soundOn || !greeted || typeof sound?.voice !== "function") return Promise.resolve(0);
   if (caption === sayFor) return saying;
   sayFor = caption;
+  heardOnce = false;
   sayAt = Date.now();
   const may = logic.maySay(state);
   saying = (async () => {
@@ -405,12 +406,19 @@ function sayLines() {
       const { nameOf } = await import("./say/index.js");
       if (greeting) await greeting;
       const now = Date.now();
-      for (const name of may ? logic.linesToSay(caption, nameOf, (key) => now - (saidAt.get(key) ?? -Infinity) < logic.SAY_AGAIN_MS) : []) {
+      const names = may ? logic.linesToSay(caption, nameOf, (key) => now - (saidAt.get(key) ?? -Infinity) < logic.SAY_AGAIN_MS) : [];
+      for (const name of names) {
         const line = (await import(`./say/${name}.js`)).default;
         if (!soundOn || state.said !== caption || await sound.voice(name, voiceBytes(line.src), true) !== true) break;
         saidAt.set(name, now);
         count += 1;
         document.documentElement.dataset.said = name;
+      }
+      // Лепет (0.72.15, идея 214): слова под рисунком, которых нет записью, она всё равно произносит — тихими
+      // нотками в такт слогам, своим «голосом» без чужой записи. Только когда записанных строк не прозвучало.
+      if (!count && may && soundOn && typeof sound.babble === "function" && !heardOnce) {
+        const mood = String(state?.feel?.mood ?? state?.her?.mood ?? "");
+        if (sound.babble(caption, { mood }) === true) heardOnce = true;
       }
     } catch { /* звук не важнее комнаты */ }
     return count;
