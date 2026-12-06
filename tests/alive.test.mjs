@@ -512,6 +512,11 @@ test("распорядок 0.44.0: она и Байт сами переходя�
   assert.deepEqual(seen.her.beats.map(beat => beat.line).sort(), [...fitting(`она:${seen.her.key}`, air)].sort());
   let state = logic.applyLook(logic.blank(14), seen, NOON);
   assert.deepEqual([state.her.beat, state.cat.beat], [0, 0]);
+  // 0.72.19: потолок распорядка — двенадцать реплик, а не восемь. У «игры» строк стало девять, и девятая пропадала:
+  // страница шла по восьми, а сердце называло нынешней девятую — слова под рисунком с ним расходились.
+  assert.equal(state.her.beats.length, Math.min(seen.her.beats.length, 12), "повод распорядка — весь, а не первые восемь");
+  const crowded = { ...seen, her: { ...seen.her, beats: Array.from({ length: 20 }, (_, index) => ({ pose: "dance", line: `строка ${index}` })) } };
+  assert.equal(logic.applyLook(logic.blank(14), crowded, NOON).her.beats.length, 12, "потолок остался: двенадцать");
 
   // Она: по кругу, каждая реплика — со своим местом и своей картинкой.
   const walked = [];
