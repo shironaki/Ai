@@ -86,7 +86,53 @@ test("0.72.17, скрипты ВК берут настройки из файла
     assert.match(text, /console\.error\(vkTroubleText\(\{ loaded: settings \}\)\);/u, name);
     assert.doesNotMatch(text, /нужны VK_TOKEN \(токен сообщества с правом messages\)/u, `${name}: прежний отказ без разбора`);
   }
+  // Ключ модели сердце ждёт в контексте хода: без него разговор в ВК не начнётся, хоть ключ и вписан в файл.
+  const bot = readFileSync(new URL("../scripts/vk-bot.mjs", import.meta.url), "utf8");
+  assert.match(bot, /heart\.onMessage\(heard\.message, \{ env: \{ AI_PROVIDER_KEY:/u, "ключ модели передаётся ходу");
+  assert.match(bot, /ключ модели — \$\{model \? "есть"/u, "проверка говорит, будет ли ключ модели");
   const phone = readFileSync(new URL("../scripts/phone.sh", import.meta.url), "utf8");
   assert.match(phone, /\n {4}vk\)/u, "phone.sh знает режим vk");
   assert.match(phone, /node "\$REPO\/scripts\/vk-bot\.mjs" --check/u);
+});
+
+test("0.72.17, ключ модели: сердце берёт его из контекста хода, а не из окружения процесса", async () => {
+  // Найдено рядом с ВК: `createHeart` ищет ключ в `ctx.env` (`resolveKey`), а бот звал `onMessage(message, {})`.
+  // Ключ в `~/.heart.env` на месте, а разговор отвечал бы отказом «ключ не вписан». Здесь — то, что бот теперь передаёт.
+  const { createHeart } = await import("../tgcloud/lib/heart.js");
+  const { openLocalDb } = await import("../tgcloud/lib/localkit.js");
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const folder = mkdtempSync(join(tmpdir(), "heart-vk-key-"));
+  const db = await openLocalDb(join(folder, "heart.db"));
+  const keys = [];
+  const sent = [];
+  const h = createHeart({
+    db,
+    api: { async sendMessage(params) { sent.push(params); return { message_id: sent.length }; }, async setMessageReaction() { return true; } },
+    // Сети нет: запоминаем, с каким ключом шли к модели, и отвечаем как настоящий провайдер.
+    fetchImpl: async (url, options = {}) => {
+      keys.push(String(options.headers?.Authorization ?? ""));
+      return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: "Привет." } }], model: "test" }) };
+    },
+    config: { PHRASES: true, MANNERS: false, CHAT_MEMORY: false, SELF_REPORTS: false, TIME_ZONE: "Europe/Moscow" },
+    now: () => Date.parse("2026-11-18T11:00:00Z"),
+    random: () => 0,
+    wall: () => 0,
+  });
+  // Не «привет»: на приветствие она отвечает записанной строкой, без модели; вопрос — идёт к модели.
+  const update = { message_id: 1, chat: { id: 1001, type: "private" }, from: { id: 1001, first_name: "Оля", is_bot: false }, text: "почему небо синее, объясни мне" };
+  try {
+    // Так зовёт бот: ключ лежит строкой в файле, в окружении процесса его нет — и это нормально.
+    await h.onMessage(update, { env: { AI_PROVIDER_KEY: "из-файла-ключ-123456" } });
+    assert.ok(keys.length >= 1, "до модели дошли");
+    // А без ключа в контексте — не выдумывает: говорит, что ключа нет (так было в ВК до этой правки).
+    await h.onMessage({ ...update, message_id: 2 }, {});
+    assert.ok(keys.every(value => value.includes("из-файла-ключ-123456")), "второй ход без ключа к провайдеру не пошёл");
+    assert.ok(keys.every(value => value === "Bearer из-файла-ключ-123456"), "модель получила ключ из контекста хода");
+    assert.ok(sent.length >= 1, "ответ ушёл в ВК");
+  } finally {
+    db.close();
+    rmSync(folder, { recursive: true, force: true });
+  }
 });
