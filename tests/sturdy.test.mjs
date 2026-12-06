@@ -233,7 +233,8 @@ test("страница: действия идут с номером и чере�
   // меняет) и сама «дверь» действий.
   const direct = [...app.matchAll(/(?<![a-zA-Z])call\(\{ ([^}]*)\}\)/gu)].map(found => found[1].trim());
   assert.deepEqual(direct.sort(), ['...input, id', '...input, id', 'do: "album"', 'do: "look"', 'do: "look", again: true', 'do: "oops", page: PAGE, items'].sort());
-  const sends = [...app.matchAll(/await send\(\{ do: ("[a-z]+"|name)/gu)].map(found => found[1]);
+  // Слово голосом (0.72.16) — то же действие `say`, только с записью вместо букв: `voice` идёт вместе с ним.
+  const sends = [...app.matchAll(/await send\(\{ do: ("[a-z]+"|name)/gu), ...app.matchAll(/await send\(voice \? \{ do: ("[a-z]+")/gu)].map(found => found[1]);
   assert.deepEqual(sends.sort(), ['"album"', '"book"', '"brew"', '"call"', '"gift"', '"lamp"', '"music"', '"pat"', '"photo"', '"pick"', '"quiet"', '"say"', '"snap"', '"wear"', '"window"', "name"].sort(), "каждое действие — через `send`");
   // Разбор ответа на повтор — у каждого действия, которое что-то меняет в комнате. Альбом только читается; слово ей
   // (0.57.0) комнату не меняет: повтор того же номера у него — тот же её ответ, он и встаёт под рисунком (`applySay`).
@@ -247,8 +248,10 @@ test("страница: действия идут с номером и чере�
   // Повтор шлётся только сердцу, которое помнит номера.
   assert.match(app, /state\.once && typeof logic\.resend === "function" && logic\.resend\(result\)/u);
   // Все часы страницы названы в `rest` — и ни один не заводится, пока она свёрнута.
+  // `recordTimer` (0.72.16) — срок записи голосом: пока страница свёрнута, он и не нужен: запись тогда и не идёт.
   const timers = [...new Set([...app.matchAll(/\b([a-z]+Timer) = set(?:Timeout|Interval)\(/gu)].map(found => found[1]))].sort();
-  assert.deepEqual(timers, ["frameTimer", "quietTimer", "retryTimer", "tickTimer", "tuneTimer", "turnTimer"]);
+  assert.deepEqual(timers, ["frameTimer", "quietTimer", "recordTimer", "retryTimer", "tickTimer", "tuneTimer", "turnTimer"]);
+  assert.match(app, /if \(recorder && recorder\.state === "recording"\) \{ stopVoice\(\); return; \}/u, "кнопка микрофона: второе нажатие — «сказала»");
   const rest = app.slice(app.indexOf("function rest() {"), app.indexOf("function wake() {"));
   for (const timer of timers) assert.ok(rest.includes(timer), `${timer}: останавливается, когда страница свёрнута`);
   assert.match(rest, /classList\.add\("resting"\)/u);

@@ -2487,6 +2487,54 @@ test("0.55.1, слова под рисунком не говорят одно и
   assert.deepEqual(sameRuns(meal.her.line, meal.cat.line), []);
 });
 
+test("0.72.16, голос в комнате (сообщение владельца: «нет ничего связанного с микрофоном»): запись со страницы расшифровывается тем же слухом и отвечается как слово; не расслышала — говорит об этом; без ключа — не молчит", async () => {
+  reset();
+  const time = clock(NOON);
+  const h = heart({ ...ON, ROOM_TALK: false }, { now: time.now, random: () => 0 });
+  const { VOICE_SECONDS, VOICE_MAX } = await import("../tgcloud/lib/roomdoor.js");
+  const { toBase64 } = await import("../tgcloud/lib/senses.js");
+  const heard = (text) => ({ ok: true, status: 200, json: async () => ({ text }) });
+  const voice = (text) => ({ audio: toBase64(new TextEncoder().encode(`OggSтест-${text}`)), type: "audio/webm;codecs=opus", seconds: 3 });
+  await h.onRoom({ do: "look" }, from(5));
+  const asked = chats().length;
+  // Запись, которую слух разобрал: её слова — и ответ словарём, как на написанное.
+  sdk().fetchQueue.push(heard("где язык у Байта"));
+  const told = await h.onRoom({ do: "say", voice: voice("язык"), id: "voice00001" }, from(5));
+  assert.deepEqual([told.ok, told.do, told.known], [true, "say", true]);
+  // Что расслышано — приходит странице с ответом: она показывает это под её словами.
+  assert.equal(told.heard, "где язык у Байта");
+  // Расслышанное она поняла как обычные слова: ответ — по словарю, а не «об этом в чате».
+  assert.ok(told.line && told.line !== (pool("слово:мимо")[0] && plain(pool("слово:мимо")[0])), told.line);
+  // Слух — один запрос к провайдеру; разговорная модель не тронута.
+  assert.deepEqual(sdk().fetches.map(item => String(item.url).replace(/^.*\/v1\//u, "")), ["audio/transcriptions"]);
+  const body = Buffer.from(sdk().fetches[0].options.body).toString("latin1");
+  assert.match(body, /name="file"; filename="room\.webm"/u);
+  assert.match(body, /Content-Type: audio\/webm/u);
+  assert.equal(chats().length, asked);
+  // Не расслышала (пустая расшифровка) — отказ словами, а не тишина; слов в записи комнаты нет.
+  sdk().fetchQueue.push(heard("   "));
+  const blank = await h.onRoom({ do: "say", voice: voice("пусто"), id: "voice00002" }, from(6));
+  assert.deepEqual([blank.ok, blank.code], [false, "unheard"]);
+  assert.match(blank.text, /Не расслышала/u);
+  // Слух отказал — тоже словами.
+  sdk().fetchQueue.push({ ok: false, status: 401, json: async () => ({}) });
+  const deaf = await h.onRoom({ do: "say", voice: voice("сбой"), id: "voice00003" }, from(7));
+  assert.deepEqual([deaf.ok, deaf.code], [false, "unheard"]);
+  // Слишком длинная и слишком тяжёлая — даже не слушает.
+  assert.equal((await h.onRoom({ do: "say", voice: { ...voice("долго"), seconds: VOICE_SECONDS + 1 } }, from(8))).code, "long");
+  assert.equal((await h.onRoom({ do: "say", voice: { audio: "A".repeat(VOICE_MAX + 1), type: "audio/webm", seconds: 2 } }, from(8))).code, "big");
+  assert.equal((await h.onRoom({ do: "say", voice: { audio: "", type: "audio/webm", seconds: 2 } }, from(8))).code, "empty");
+  // Слух идёт с ключом хозяина — тем же, что у чата; и с ключом из окружения захода тоже.
+  assert.equal(sdk().fetches[0].options.headers.Authorization, "Bearer test-provider-key");
+  reset();
+  const withEnv = heart({ ...ON, ROOM_TALK: false }, { now: time.now, random: () => 0 });
+  await withEnv.onRoom({ do: "look" }, from(9, { env: { AI_PROVIDER_KEY: "owner-key" } }));
+  sdk().fetchQueue.push(heard("привет"));
+  const env = await withEnv.onRoom({ do: "say", voice: voice("привет"), id: "voice00004" }, from(9, { env: { AI_PROVIDER_KEY: "owner-key" } }));
+  assert.equal(env.ok, true);
+  assert.equal(sdk().fetches.at(-1).options.headers.Authorization, "Bearer owner-key");
+});
+
 test("0.55.1, слово ей прямо в комнате (204, шаг первый — сердце): отвечает сама, словарём и тем же голосом, что в чате; чего в словаре нет — «об этом в чате»; в чат ничего не уходит; повтор номера — тот же ответ", async () => {
   reset();
   const time = clock(NOON);

@@ -1768,9 +1768,11 @@ test("страница: папка уходит на платформу файл
   // 572 → 574. Это сотни байт строк, а не новый код; запас был в семьсот и четыреста байт — меньше одной правки.
   // С 0.72.11 — витрина одевается по часам комнаты: своя реплика «дрёмы» (22:30), пижама до подъёма, `tired3` в
   // списке пижамных поз; 360 → 362 КБ и 574 → 576. Запас был 2166 и 1031 байт — тонкий для следующей правки.
-  assert.ok(sent < 362_000, `страница без комментариев весит ${sent} байт — открываться должна сразу`);
+  // С 0.72.16 — место щёк для румянца у 26 поз (`HER_CHEEKS`) и кнопка-микрофон в комнате (запись, 60 секунд):
+  // 362 → 367 КБ, 576 → 588 (запись голосом — с комментариями). Микрофон — новая небольшая часть страницы.
+  assert.ok(sent < 367_500, `страница без комментариев весит ${sent} байт — открываться должна сразу`);
   // Не облегчилась (телефон об этом скажет) — уйдёт как лежит: и такая не должна разбухать незаметно.
-  assert.ok(total < 576_000, `страница с комментариями весит ${total} байт`);
+  assert.ok(total < 588_000, `страница с комментариями весит ${total} байт`);
   assert.ok(statSync(new URL("sound.js", folder)).size < 32_000, "звук — маленький модуль: шум и тон делает сам телефон (напевание 0.72.13 и лепет 0.72.15 — ещё четыре тысячи)");
   // Её картинки (0.40.0) — по модулю на спрайт, и ничего больше. Грузится только та, что нужна сейчас (и следующая
   // поза — заранее), поэтому мера у каждой своя; все вместе — чтобы папка не разбухала незаметно: предел растёт
@@ -2215,7 +2217,7 @@ test("0.57.0, слово ей: под её словами — поле и кно
   const page = readFileSync(new URL("../miniapp/app.js", import.meta.url), "utf8");
   // Разметка: поле — в блоке её слов, после самих слов и выбора чая; двести знаков — столько же берёт сердце.
   const talk = html.slice(html.indexOf('<div class="talk" id="talk"'), html.indexOf('<section class="panel">'));
-  assert.match(talk, /<p id="say">[^<]*<\/p>[\s\S]*id="teas"[\s\S]*<form class="words" id="words" hidden>\s*<input id="word" type="text" maxlength="200" placeholder="Сказать ей…" aria-label="Сказать Аи" autocomplete="off" enterkeyhint="send">\s*<button type="submit" class="main" id="wordSend">Сказать<\/button>\s*<\/form>/u);
+  assert.match(talk, /<p id="say">[^<]*<\/p>[\s\S]*id="teas"[\s\S]*<form class="words" id="words" hidden>\s*<input id="word" type="text" maxlength="200" placeholder="Сказать ей…" aria-label="Сказать Аи" autocomplete="off" enterkeyhint="send">\s*(?:<!--[^>]*-->\s*)*<button type="button" class="mic" id="mic" aria-label="Сказать голосом" aria-pressed="false" title="Сказать голосом">[\s\S]*?<\/button>\s*<button type="submit" class="main" id="wordSend">Сказать<\/button>\s*<\/form>/u);
   const door = await import("../tgcloud/lib/roomdoor.js");
   assert.deepEqual([logic.SAY_MAX, door.SAY_MAX], [200, 200]);
   // Шрифт поля — шестнадцать точек: мельче — телефон приближает страницу при вводе.
@@ -2244,12 +2246,39 @@ test("0.57.0, слово ей: под её словами — поле и кно
   assert.deepEqual([logic.demoSay(state, "   ").ok, logic.demoSay(state, "   ").code], [false, "empty"]);
   // Страница: шлёт `say` со словами; повтор кнопкой «Попробовать ещё раз» — те же слова; ответ пришёл — поле пустое;
   // поле видно при открытой комнате и прячется, пока она спрашивает про чай; пока идёт запрос, гаснет кнопка, не поле.
-  assert.match(page, /const ask = async \(\) => await send\(\{ do: "say", text: words \}, \(\) => talk\(\)\);\n  let result = state\.demo \? logic\.demoSay\(state, words\) : await ask\(\);/u);
+  assert.match(page, /const ask = async \(\) => await send\(voice \? \{ do: "say", text: "", voice \} : \{ do: "say", text: words \}, \(\) => talk\(voice\)\);/u);
+  assert.match(page, /let result = state\.demo \? logic\.demoSay\(state, words\) : await ask\(\);/u);
   assert.match(page, /\$\("words"\)\?\.addEventListener\("submit", \(event\) => \{ event\.preventDefault\(\); talk\(\); \}\);/u);
   assert.match(page, /form\.hidden = !state\.ready \|\| state\.asking === "tea"/u);
   assert.match(page, /if \(result\?\.ok === true\) field\.value = "";/u);
   assert.match(page, /button\.disabled = Boolean\(state\.busy\) \|\| acting;/u);
   assert.doesNotMatch(page, /\$\("word"\)\.disabled|field\.disabled/u, "поле не гаснет: иначе закрылась бы клавиатура");
+});
+
+test("0.72.16, сказать голосом: в комнате есть кнопка-микрофон; страница пишет запись, шлёт её сердцу `say` с полем `voice`; тишина и отказ — словами", async () => {
+  const html = readFileSync(new URL("../miniapp/index.html", import.meta.url), "utf8");
+  const page = readFileSync(new URL("../miniapp/app.js", import.meta.url), "utf8");
+  // Кнопка — в панели слов, рядом с полем: её видно там же, где пишут словами (владелец её не нашёл, пока её не было).
+  const talk = html.slice(html.indexOf('<div class="talk" id="talk"'), html.indexOf('<section class="panel">'));
+  assert.match(talk, /<form class="words" id="words" hidden>[\s\S]*<button type="button" class="mic" id="mic" aria-label="Сказать голосом" aria-pressed="false"/u);
+  // Запись: свой способ у каждого телефона; пишет до минуты — столько же слушает сердце в комнате.
+  assert.match(page, /const VOICE_TYPES = \["audio\/webm;codecs=opus", "audio\/webm", "audio\/ogg;codecs=opus", "audio\/mp4", ""\];/u);
+  assert.match(page, /const VOICE_SECONDS = 60;/u);
+  assert.match(page, /new MediaRecorder\(stream, mime \? \{ mimeType: mime \} : \{\}\)/u);
+  assert.match(page, /recordTimer = setTimeout\(stop, VOICE_SECONDS \* 1000\);/u);
+  // Запись уходит base64 вместе со словами — тем же действием, что и написанное.
+  assert.match(page, /\{ do: "say", text: "", voice \}/u);
+  assert.match(page, /reader\.readAsDataURL\(clip\)/u);
+  // Без записи (витрина, старый телефон, закрытый микрофон) — говорит словами, а не молчит.
+  assert.match(page, /Голосом здесь не записать: телефон не даёт комнате микрофон\. Скажите словами — поле рядом\./u);
+  assert.match(page, /Микрофон закрыт: разрешите комнате слушать — и нажмите кнопку ещё раз\./u);
+  assert.match(page, /Совсем тихо вышло: ничего не записалось\./u);
+  // Расслышанное — под её ответом, чтобы видно было, правильно ли услышала.
+  assert.match(page, /🎤 «\$\{result\.heard\}»/u);
+  const door = await import("../tgcloud/lib/roomdoor.js");
+  assert.deepEqual([door.VOICE_SECONDS, door.VOICE_MAX], [60, 600_000]);
+  // Микрофон — сразу у кнопки в комнате: не через системную клавиатуру и не через чат.
+  assert.match(page, /\$\("mic"\)\?\.addEventListener\("click", \(\) => speakIt\(\)\);/u);
 });
 
 test("0.60.0, витрина: после корма Байт ест из полной миски — как у сердца («наедается»)", () => {

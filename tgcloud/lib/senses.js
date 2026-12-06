@@ -205,18 +205,22 @@ export function createSenses({
 
   const refused = (response) => ({ ok: false, code: response.status === 429 ? "busy" : response.status === 401 ? "bad_key" : "provider", status: response.status });
 
-  /** Расшифровать запись. `{ ok, text }` или `{ ok: false, code }`. */
-  async function hear(fileId, { apiKey = "", filename = "voice.ogg", type = "audio/ogg" } = {}) {
+  /**
+   * Расшифровать запись из байтов (0.72.16): той же дорогой, что и из Telegram. Кнопке-микрофону в комнате
+   * присылают запись саму, а не файл в чате, — скачивать нечего.
+   */
+  async function hearBytes(bytes, { apiKey = "", filename = "voice.ogg", type = "audio/ogg" } = {}) {
     if (!apiKey) return { ok: false, code: "no_key" };
     const fetcher = doFetch();
     if (!fetcher) return { ok: false, code: "no_fetch" };
-    const file = await download(fileId, MAX_FILE_BYTES);
-    if (!file.ok) return file;
+    const clip = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes ?? []);
+    if (!clip.length) return { ok: false, code: "download_failed" };
+    if (clip.length > MAX_FILE_BYTES) return { ok: false, code: "too_big" };
     const form = multipart([
       { name: "model", value: hearingModel },
       { name: "response_format", value: "json" },
       { name: "temperature", value: "0" },
-      { name: "file", filename, type, bytes: file.bytes },
+      { name: "file", filename, type, bytes: clip },
     ]);
     let response = null;
     try {
@@ -228,6 +232,14 @@ export function createSenses({
     const text = String(data?.text ?? "").replace(/\s+/gu, " ").trim();
     if (!text || PHANTOM.test(text)) return { ok: false, code: "empty" };
     return { ok: true, text: text.slice(0, 4000) };
+  }
+
+  /** Расшифровать запись из Telegram: скачать файл — и той же дорогой (`hearBytes`). */
+  async function hear(fileId, { apiKey = "", filename = "voice.ogg", type = "audio/ogg" } = {}) {
+    if (!apiKey) return { ok: false, code: "no_key" };
+    const file = await download(fileId, MAX_FILE_BYTES);
+    if (!file.ok) return file;
+    return hearBytes(file.bytes, { apiKey, filename, type });
   }
 
   /** Описать картинку. `{ ok, text }` или `{ ok: false, code }`. */
@@ -311,7 +323,7 @@ export function createSenses({
     return { ok: true, url: final, source: String(source).slice(0, 1_500_000) };
   }
 
-  return Object.freeze({ hear, look, read, feed, file: download, models: Object.freeze({ hearing: hearingModel, vision: visionModel }) });
+  return Object.freeze({ hear, hearBytes, look, read, feed, file: download, models: Object.freeze({ hearing: hearingModel, vision: visionModel }) });
 }
 
 /** Картинка в сообщении: самый крупный снимок в пределах размера или файл-изображение. */
