@@ -95,6 +95,14 @@ export function slim(source) {
   return out;
 }
 
+/**
+ * Что уходит в облако из `lib/`: только то, что живёт там. `settings.js` читает файл с телефона — в облаке его нет,
+ * платформа такой импорт не поддержит. И это не потеря: сердцу ключи ВК не нужны, их читают скрипты телефона
+ * (`scripts/vk-bot.mjs`), которые берут этот модуль из репозитория. Так же устроены тесты публикации и двери: в
+ * облако уходит слепок без того, что нужно только телефону.
+ */
+const PHONE_ONLY = Object.freeze(["lib/settings.js"]);
+
 /** Модули проекта — те же, что берёт инструмент публикации: schema.js и *.js в lib/, handlers/, endpoints/. */
 export function modules(root) {
   const base = join(root, "tgcloud"), found = [];
@@ -107,7 +115,7 @@ export function modules(root) {
   };
   if (existsSync(join(base, "schema.js"))) found.push("schema.js");
   for (const name of ["lib", "handlers", "endpoints"]) if (existsSync(join(base, name)) && statSync(join(base, name)).isDirectory()) walk(join(base, name), name);
-  return found.sort();
+  return found.filter(path => !PHONE_ONLY.includes(path)).sort();
 }
 
 /** Вес запроса репетиции в байтах: все модули одной картой JSON — как его собирает `tgcloud run`. */

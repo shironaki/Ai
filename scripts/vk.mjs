@@ -10,15 +10,18 @@
  * тонкая оболочка: HTTP к ВК, разбор очереди Long Poll, передача разговора сердцу и отправка его ответа.
  */
 import { createVk } from "../tgcloud/lib/vk.js";
+import { loadSettings, vkTroubleText } from "../tgcloud/lib/settings.js";
 
+// Настройки — из `~/.heart.env`, как у всего телефона (0.72.17). Окружение сильнее файла.
+const settings = loadSettings();
 const API = "https://api.vk.com/method";
 const VERSION = "5.199";
 const token = String(process.env.VK_TOKEN ?? "").trim();
 const groupId = Number(process.env.VK_GROUP ?? 0);
 const check = process.argv.includes("--check");
 
-if (!token || !groupId) {
-  console.error("ВК: нужны VK_TOKEN (токен сообщества с правом messages) и VK_GROUP (номер сообщества). Как их взять — docs/VK.md.");
+if (!token || !Number.isSafeInteger(groupId) || groupId <= 0) {
+  console.error(vkTroubleText({ loaded: settings }));
   process.exit(2);
 }
 
