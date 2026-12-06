@@ -50,6 +50,9 @@ async function method(name, params = {}, { post = false } = {}) {
 const vk = createVk({ token, groupId, api: { send: (params) => method("messages.send", params, { post: true }) } });
 
 if (mode === "check") {
+  // Ключ модели сердце ждёт в контексте хода (`ctx.env`); здесь видно, будет ли он там, — значение не печатается.
+  const model = String(process.env.AI_PROVIDER_KEY ?? "").trim();
+  console.log(`ВК: ключ модели — ${model ? "есть" : "не задан: разговор будет отвечать отказом «ключ не вписан», попробуйте bash scripts/phone.sh check"}`);
   console.log(`ВК: настройки — ${settings.found ? settings.file : "только окружение"}${settings.loaded.length ? ` (из файла: ${settings.loaded.filter(name => /^VK_|^AI_/u.test(name)).join(", ") || "ничего нового"})` : ""}`);
   console.log(`ВК: сообщество ${groupId}${Number(process.env.VK_OWNER ?? 0) > 0 ? `, хозяин — ${process.env.VK_OWNER}` : " (VK_OWNER не задан: хозяина в ВК не будет)"}`);
   try {
@@ -110,7 +113,8 @@ async function take(updates) {
   for (const event of updates) {
     const heard = vk.heard(event);
     if (heard.kind === "message") {
-      try { await heart.onMessage(heard.message, {}); } catch (error) { console.error(`ВК: ход не доигран — ${error.message}`); }
+      // Ключ модели — в контексте хода: сердце ищет его в `ctx.env` (`AI_PROVIDER_KEY`), а не в окружении.
+      try { await heart.onMessage(heard.message, { env: { AI_PROVIDER_KEY: String(process.env.AI_PROVIDER_KEY ?? "").trim() } }); } catch (error) { console.error(`ВК: ход не доигран — ${error.message}`); }
     } else if (heard.kind === "allow") {
       // ВК не присылает «открыл диалог»: единственный первый ход — разрешение сообщений. Здороваемся, пока не поздно.
       try { await vk.answer({ peerId: heard.userId, text: "Привет. Я Аи. Пишите — отвечу." }); } catch { /* второй раз не надо */ }
