@@ -9,7 +9,7 @@ import { createDoor } from "./bridge.js";
 import { createEvents } from "./events.js";
 import { describeSister, missingAbilityText, plural } from "./sibling.js";
 import { createNotices } from "./notices.js";
-import { createPersonal, addressRequest, introRequest, addressDrop, lengthRequest, formRequest, nameReply, nameQuestion, ASKS_NAME } from "./personal.js";
+import { createPersonal, addressRequest, introRequest, addressDrop, lengthRequest, formRequest, nameReply, nameQuestion, ASKS_NAME, createPerson, genderSaid, genderFixed, genderQuestion, genderWord, GENDER_OFF, platformSaid, vkIdSaid, linkPerson, readLink as readLinkOf } from "./personal.js";
 import { createMemory } from "./memory.js";
 import { parseIntent, normalize, ABILITY_OF, INTENTS } from "./intents.js";
 import { parseSkillAsk, findSkill, shown as skillShown, skillsList, skillText } from "./skills.js";
@@ -141,10 +141,11 @@ export function rightsFrames(facts = null) {
  * С 0.21.0 сердце говорит о новой сборке само — первым же сообщением; с 0.22.0
  * — сразу после публикации, не дожидаясь, пока ей кто-нибудь напишет.
  */
-export const BUILD = "0.72.19";
+export const BUILD = "0.73.0";
 
 /** Что изменилось в этой сборке — словами для владельца, не списком коммитов. */
 export const RELEASE_NOTES = Object.freeze([
+  "0.73.0 — письмо 91 по частям: в комнате голос стал кнопкой-микрофоном, которая не спрашивает разрешение каждый раз и слышит сказанное прямо сейчас; Байт залез в коробку; ВК сам берёт новую сборку и не просит перезапуска; в ВК и в Telegram вы у меня один человек, а не два, — стоит сказать «это я из ВК»; о сестре в знакомстве и отказах больше ни слова: там, где считала нужным сказать «работаю одна», я говорю, что умею сама. И пол: если вы его назвали — обращаюсь как надо, а не спрашиваю об этом отдельной анкетой",
   "0.72.19 — теперь я моргаю во всех нарядах: веки там же, где в куртке, свитере и пижаме, — в худи и у «на ковре»; лицо у меня во всех нарядах одно, я это проверила глазами на снимках. И в ВК приходит будильник: напоминание настигает меня по часам, даже если вы молчите, — раньше я просыпалась только от сообщения. Слов стало больше: в комнате у меня появились новые занятия и настроения — и под каждое своя картинка, а не первая попавшаяся",
   "0.72.18 — в ВК теперь вижу то же, что в Telegram: мозги на месте, краски на месте, ключи из файла доходят — раньше бот отдавал мне урезанные настройки, и я честно писала «мозги: нет» при живом ключе. Про комнату и будильник говорю правду: в ВК их нет, а не «телефон не назвал адрес». И отвечаю быстрее — без лишней паузы после каждого сообщения",
   "0.72.17 — вы вписали ключи ВК в файл на телефоне, а бот их не видел и просил «нужны VK_TOKEN» — это была моя вина: читала только окружение, файл разбирал один phone.sh. Теперь ключи ВК берутся из ~/.heart.env, как всё остальное на телефоне, запуск одной строкой — bash scripts/phone.sh vk, а если чего-то не хватает, я говорю, чего именно, а не прошу вписать заново",
@@ -207,6 +208,12 @@ const PROFILE_AT_KEY = "heart:profile:at";
 const UNHEARD_SHOWN_KEY = "heart:unheard:shown";
 /** Она спросила имя и ждёт ответа: слово человека сразу после вопроса — имя («Айдина», «просто Айдина»). */
 const ASKED_NAME_KEY = (userId) => `heart:askname:${userId}`;
+/**
+ * Она спросила пол — ждём ответа на это сообщение (0.73.0). Тот же приём, что у имени: «Айдина» одним словом
+ * засчитывается, только если это ответ на её вопрос. Здесь то же: «женский», «она», «парень» — ответ, а не новое
+ * слово в разговоре; и «неважно» закрывает вопрос навсегда.
+ */
+const ASKED_GENDER_KEY = (userId) => `heart:askgender:${userId}`;
 /** Ответ модели длиннее — значит, было что рассказать: это вопрос на знание, а не пробел словаря. */
 const UNHEARD_ANSWER_MAX = 300;
 const RUDE = /(?:^|[\s,])(?:дура|тупица|идиотка|заткнись|завались|отвали|ненавижу\s+тебя|ты\s+(?:(?:же|ж|ведь|просто|такая|совсем|реально|вообще|правда)\s+)*(?:тупая|глупая|никч[её]мная|бесполезная|дура|идиотка|бесишь|достала|задолбала)|(?:ты\s+)?меня\s+(?:бесишь|достала|задолбала|раздражаешь)|бесишь(?:\s+меня)?|пош(?:ла|[её]л)\s+(?:ты\s+)?(?:на|в)\s*\S+|пош(?:ла|[её]л)\s+ты|иди\s+(?:ты\s+)?(?:на\s*ху[йи]|на\s*хер|на\s*фиг|в\s+жопу|в\s+задницу)|шлюха|сучка|мразь|сдохни|ты\s+(?:(?:же|ж|ведь|просто|такая|совсем|реально|вообще|правда)\s+)*(?:сука|тварь|дебилка|уродина|чмо))(?=$|[\s,.!?])/iu;
@@ -260,7 +267,7 @@ function senseOf(message = {}) {
 
 const MEDIA_WORD = Object.freeze({ photo: "фото", video: "видео", file: "файл", voice: "голосовое", gif: "гифку", sticker: "стикер" });
 
-export function createHeart({ db = null, api = null, fetchImpl = null, InputFile = null, now = () => Date.now(), config = CONFIG, random = Math.random, wall = () => Date.now() } = {}) {
+export function createHeart({ db = null, api = null, fetchImpl = null, InputFile = null, now = () => Date.now(), config = CONFIG, random = Math.random, wall = () => Date.now(), genderAsk = true } = {}) {
   const store = createHeartStore({ db, now });
   // A deployment that predates these keys still gets sensible names, never
   // "undefined" in a sentence addressed to a person.
@@ -424,6 +431,12 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
   });
 
   const personal = createPersonal({ store, now, dayOf });
+  /**
+   * Пол собеседника (0.73.0, сообщение 91): «пусть всеми способами выявит сам, а если не вышло — узнает и будет иметь
+   * в виду при обращении». Модуль хранит факт, сердце решает, когда он понятен: сказал сам, поправил, ответил на
+   * вопрос. Догадок нет — без факта Аи говорит нейтрально (`ai-character.js`).
+   */
+  const person = createPerson({ store, now });
   // Факты, которые человек попросил запомнить словами. Модель их не пишет:
   // «запомни …» — это прямое действие, а не тема для разговора.
   const memory = createMemory({ store, now });
@@ -508,6 +521,16 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
       // Анкета «любимое» — те же правила места: названное в личке при всех не звучит.
       const liked = LIKES ? await tastes.list(userId, { inGroup: !isPrivate }).catch(() => []) : [];
       const lines = [...items, ...liked.map(item => `${item.title}: ${item.value}`)];
+      // Пол — такое же сведение, как «любимое», и с тем же местом: в группе его не называют (0.73.0).
+      const sex = isPrivate ? (await person.read(userId).catch(() => null))?.gender ?? "" : "";
+      if (sex) lines.push(`пол: ${sex === "ж" ? "женский" : "мужской"}`);
+      // Один человек на двух площадках (0.73.0): в ВК она помнит, что он писал и в Telegram, — и наоборот. Это
+      // меняет разговор: «мы уже говорили» должно быть правдой, а не догадкой.
+      const link = isPrivate ? await readLinkOf(store, userId).catch(() => null) : null;
+      // Сказано самим человеком (0.73.0): он и там, и здесь. Номер без нужды не называется, а «мы уже говорили»
+      // говорится только о том, что было в этом разговоре: хранилища площадок разные.
+      if (link?.known && !IN_VK) lines.push(`человек сказал, что пишет и в ВК${link.vk ? ` (страница ${link.vk})` : ""} — не считай его новым, но не выдумывай общий разговор`);
+      if (link?.known && IN_VK) lines.push("человек сказал, что пишет и в Telegram: он не новый, но общий разговор не выдумывай");
       return lines.length ? `Что известно о собеседнике:\n${lines.map(item => `- ${item}`).join("\n")}` : "";
     },
     responseProfile: async ({ userId, chatId = null, isPrivate = true, prompt = "", stateless = false }) => {
@@ -532,6 +555,8 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
         character: owner(userId) && isPrivate ? { adult: true, flirt: "bold" }
           : isPrivate && manner.settings.flirt === true && manner.settings.minor === false ? { adult: true, flirt: "light" } : {},
         formal: manner.formal,
+        // Пол — из факта, не из догадки (0.73.0): без него `buildCharacterProfile` велит говорить нейтрально.
+        gender: stateless ? "" : (await person.read(userId).catch(() => null))?.gender ?? "",
         userText: prompt,
         chatId: chatId ?? "",
         mood: inflight.get(`${chatId}:${userId}`)?.mood ?? "",
@@ -1035,20 +1060,39 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
   }
 
   async function greeting(turn) {
+    // Пришли с другой площадки — она это помнит и говорит (0.73.0): «узнаю вас» должно быть правдой, а не приёмом.
+    const linked = turn.isPrivate && !turn.dry ? await readLinkOf(store, turn.actorId).catch(() => null) : null;
     const lines = [
       `${NAME}. Я рядом.`,
+      linked?.known
+        ? (IN_VK
+          ? "Вы говорили, что пишете мне и в Telegram. Помню это и второй раз не спрашиваю."
+          : `Вы говорили, что пишете мне и в ВК${linked.vk ? ` — страница ${linked.vk}` : ""}. Второй раз не спрашиваю.`)
+        : "",
       "",
       "Пишите как есть — без команд. Могу поговорить, запомнить, что вам важно, и учусь на поправках.",
-      abilities.open()
-        ? `Профиль, наказания и игры умеет ${SISTER} — попросите её словами.`
-        : "",
+      // 0.73.0: о сестре в знакомстве — ни слова. Человеку на входе важно, что умеет она сама.
+      "",
     ].filter(Boolean);
     // О режиме общения говорится здесь, при знакомстве: сама с этим вопросом она потом не приходит.
     if (MANNERS) {
       const current = accentInfo(accentOf(turn.manner?.settings, { owner: owner(turn.actorId) })).title;
       lines.push("", `Сейчас мой режим общения — ${current}. Не ${you(turn, "хотите", "хочешь")} ли его изменить? ${you(turn, "Спросите", "Спроси")} «какие есть режимы» — покажу.`);
     }
+    // Пол (0.73.0): не знает и ещё не спрашивала — один вопрос последней строкой знакомства, тем же сообщением.
+    // Не отдельным: два сообщения подряд на входе — уже анкета. Спрашивается один раз; «неважно» закрывает
+    // навсегда; сказанное раньше («я девушка») — тоже ответ, и тогда вопроса нет.
+    let askedGender = false;
+    if (genderAsk && turn.isPrivate && !turn.dry && store.available && !owner(turn.actorId)) {
+      try { askedGender = await person.shouldAsk(turn.actorId); } catch { askedGender = false; }
+      if (askedGender) lines.push("", genderQuestion({ formal: turn.manner?.formal !== false }));
+    }
     const sent = await say(turn, lines.join("\n"));
+    if (askedGender && sent?.ok && Number.isInteger(sent.messageId)) {
+      // Номер последнего сообщения знакомства: ответ засчитывается только следующим сообщением (`ASKED_GENDER_KEY`).
+      await person.markAsked(turn.actorId).catch(() => null);
+      await store.set(ASKED_GENDER_KEY(turn.actorId), { mid: sent.messageId + Math.max(0, (sent.parts ?? 1) - 1), at: now() }).catch(() => false);
+    }
     // «Да», «хочу», «какие?» следом — и она покажет выбор. Только в личке (в группе «да» — чужое
     // слово) и только самым следующим сообщением: номер приветствия запоминается, и «да» через
     // реплику — уже ответ на что-то другое.
@@ -1075,8 +1119,8 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
    * — настоящий вопрос сестре: «открыт» — это настройка, «ответила» — факт.
    */
   async function bridgeLine({ live = null } = {}) {
-    if (IN_VK) return "только в Telegram: мост живёт в телеграмном канале, из ВК его не слышно — здесь работаю одна";
-    if (!abilities.open()) return "мост закрыт — работаю одна";
+    if (IN_VK) return "в ВК только разговор: способности живут в Telegram";
+    if (!abilities.open()) return "мост закрыт — способностей нет: разговор, память, рисунки и комнату веду сама";
     const health = await abilities.health().catch(() => ({ silent: false }));
     if (health.silent) return `мост открыт, но ${SISTER} молчит — не жду её до ${clock(health.until)}`;
     if (live) {
@@ -1778,9 +1822,9 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
         // не подменяет её решение даже из лучших побуждений.
         if (owner(actorId)) {
           // Хозяину не отказывают — но и не обещают того, чего нет в руках.
-          return say(turn, `${turn.isPrivate ? "Слушаюсь, хозяин, — но" : "Я бы выполнила, но"} рук для этого у меня нет: баны, роли и деньги исполняет ${SISTER}. ${abilities.open() ? "Скажите это ей напрямую." : "Она пока не подключена."}`);
+          return say(turn, `${turn.isPrivate ? "Слушаюсь, хозяин, — но" : "Я бы выполнила, но"} рук для этого у меня нет: баны, роли и деньги ведутся не мной. ${abilities.open() ? `Скажите это ${SISTER} напрямую.` : ""}`.trim());
         }
-        return say(turn, `${NAME}: это не моё. Наказания, роли и деньги ведёт ${SISTER} — и только по правилам чата. Я не буду ни банить, ни обещать за неё.`);
+        return say(turn, `${NAME}: это не моё. Наказания, роли и деньги ведутся не мной — и только по правилам чата. Я не буду ни банить, ни обещать за другого.`);
       }
       default:
         return null;
@@ -7626,7 +7670,10 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
   async function roomHeard(turn, clip) {
     const seconds = Math.max(1, Math.min(MAX_VOICE_SECONDS, Math.round(Number(clip?.seconds) || 1)));
     const type = String(clip?.type ?? "");
-    const kind = { "audio/webm": "webm", "audio/ogg": "ogg", "audio/mp4": "m4a", "audio/mpeg": "mp3", "audio/wav": "wav" }[type.split(";")[0]] ?? "webm";
+    // Телефон присылает `audio/webm;codecs=opus`, иногда — пустую строку (старый WebView): тогда это webm, и в поле
+    // `type` у провайдера тоже должно стоять имя, а не пустота — с пустым `Content-Type` слух отказывает целиком.
+    const bare = String(type.split(";")[0] ?? "").trim();
+    const kind = { "audio/webm": "webm", "audio/ogg": "ogg", "audio/mp4": "m4a", "audio/mpeg": "mp3", "audio/wav": "wav" }[bare] ?? "webm";
     const bytes = fromBase64(clip?.audio);
     if (!bytes.length) return { ok: false, code: "download_failed" };
     if (bytes.length > MAX_FILE_BYTES) return { ok: false, code: "too_big" };
@@ -7635,7 +7682,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
     const mine = owner(turn.actorId);
     const used = mine ? 0 : Number((await store.get(quotaKey).catch(() => null))?.s) || 0;
     if (!mine && used + seconds > HEAR_DAILY) return { ok: false, code: "quota" };
-    const heard = await senses.hearBytes(bytes, { apiKey: await resolveKey(turn.ctx), filename: `room.${kind}`, type: type.split(";")[0] });
+    const heard = await senses.hearBytes(bytes, { apiKey: await resolveKey(turn.ctx), filename: `room.${kind}`, type: bare || `audio/${kind === "m4a" ? "mp4" : kind}` });
     if (!heard.ok) {
       await senseFault("hearing", heard);
       return heard;
@@ -7831,7 +7878,8 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
           : !live.about.trim() && !live.text.trim() ? "В Telegram сейчас пусто: ни строки «О себе», ни описания. Поставить — «оформи профиль»."
             : "В Telegram сейчас стоит другое. Поставить эти слова — «оформи профиль».";
       // Спросили «покажи профиль», а сестра недоступна: её дело — карточки людей, свой профиль Аи показывает сама.
-      const head = wish.instead ? `Карточки людей ведёт ${SISTER} — здесь её сейчас нет. А мой профиль — вот.\n\n` : "";
+      // 0.73.0: «её здесь нет» — про другого. Человек спросил свой профиль — вот он; а карточки людей не наши.
+      const head = wish.instead ? "Мой профиль — вот. Карточки людей ведёт не эта комната.\n\n" : "";
       return say(turn, `${head}${texts}\n\n${stands} ${picture}`);
     }
     if (!has("setMyDescription") || !has("setMyShortDescription")) {
@@ -8286,6 +8334,30 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
             : "Имя не запомнилось: нужно короче и без символов."));
         }
       }
+      // Ответ на её вопрос о поле (0.73.0): «она», «женский», «мужчина», «неважно». Сразу после вопроса и только
+      // ответом на него — как с именем.
+      {
+        const waiting = await store.get(ASKED_GENDER_KEY(actorId)).catch(() => null);
+        const id = Number(message.message_id);
+        const answered = waiting?.mid != null && now() - Number(waiting.at) < 30 * 60_000 && id > Number(waiting.mid) && id <= Number(waiting.mid) + 3;
+        if (answered) {
+          await store.remove(ASKED_GENDER_KEY(actorId)).catch(() => false);
+          await person.markAsked(actorId).catch(() => null);
+          const said = genderSaid(prompt) || genderFixed(prompt);
+          const short = /^(?:^|[\s,.!—])(?:она|женщина|девушка|девочка|ж|жена)\s*[.!]?$/iu.test(prompt);
+          const shortMale = /^(?:^|[\s,.!—])(?:он|мужчина|парень|мальчик|м|муж)\s*[.!]?$/iu.test(prompt);
+          const off = GENDER_OFF.test(prompt);
+          const pick = said || (short ? "ж" : shortMale ? "м" : "");
+          if (pick) {
+            const saved = await person.set(actorId, pick, "asked").catch(() => ({ ok: false }));
+            if (saved.ok) return ruled(await say(turn, `Спасибо. Запомнила: ${genderWord(pick, { formal: turn.manner?.formal !== false })}. Словами это и будет видно — не правами и не оценкой.`));
+          }
+          if (off) {
+            await person.off(actorId).catch(() => ({ ok: false }));
+            return ruled(await say(turn, "Хорошо, не буду. Тогда говорю нейтрально: «вы сказали», без рода. Если захочете — просто скажите."));
+          }
+        }
+      }
       // «Меня зовут Айдина» целиком — знакомство: имя запоминается сразу, без модели и без вопроса «запомнить?».
       const intro = introRequest(prompt);
       if (intro) {
@@ -8321,6 +8393,63 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
         return ruled(await say(turn, saved.ok
           ? `Договорились, отвечаю ${({ кратко: "коротко", обычно: "обычно", подробно: "подробно" })[length]}.`
           : "Не запомнилось — повторю попытку в следующий раз."));
+      }
+      /**
+       * Один человек на двух площадках (0.73.0): «это я из ВК», «мой ВК — 12345». Слово самого человека — и есть
+       * связь; угадывать по имени Аи не станет. Ответ один на оба входа: «я тебя помню».
+       */
+      {
+        const platform = platformSaid(prompt), vk = vkIdSaid(prompt);
+        if (platform || vk) {
+          const saved = await linkPerson(store, actorId, { platform, vk }).catch(() => ({ ok: false }));
+          if (saved.ok) {
+            const known = saved.before?.vk || saved.before?.platform;
+            const where = vk ? `страница ВК — ${vk}` : `пишете из ${platform === "vk" ? "ВК" : "Telegram"}`;
+            // Обещать «помню наш разговор там» нельзя: у площадок разные хранилища, и это была бы выдумка. Обещается
+            // ровно то, что записано, — что вы один человек, а не двое, и что спросят вас об этом один раз.
+            return ruled(await say(turn, [
+              known ? `Помню: ${where}. Так и держу — вы у меня один человек, а не два.` : `Записала: ${where}. Буду знать: вы один человек, а не два.`,
+              IN_VK ? "В Telegram я та же, и спрашивать второй раз не стану." : "В ВК я та же, и спрашивать второй раз не стану.",
+            ].join(" ")));
+          }
+        }
+      }
+      /**
+       * Пол (0.73.0, сообщение 91). Три источника, по порядку надёжности, — и все три здесь, до модели: она про это
+       * не догадывается, она это знает или спрашивает.
+       *
+       *   1. Сказал сам: «я девушка», «я парень», «обращайся ко мне в женском роде».
+       *   2. Поправил: «я не он, а она», «не в женском роде».
+       *   3. Ответил на её вопрос («вы — он или она?») — это ловится ниже, вместе с «неважно».
+       *
+       * Записанное не переспрашивается: у факта есть происхождение (`how`), и Аи может сказать, откуда взяла.
+       */
+      const said = genderSaid(prompt), fixed = said ? "" : genderFixed(prompt);
+      const gender = said || fixed;
+      // Не всякое слово о себе — знакомство с полом. Есть темы словаря, которые начинаются с тех же слов: «я мама»
+      // (у меня дети), «я папа» — про семью, и словарь отвечает на них лучше. И просьба — не знакомство: «нарисуй
+      // меня в чёрной куртке», «мне 30 лет, я парень в куртке» — это про рисунок.
+      //
+      // Правило простое: пол записывается, когда фраза — только о поле. Есть тема словаря на эти слова — она и
+      // отвечает; есть просьба или примета внешности — это не про род.
+      const aboutFamily = Boolean(PHRASES && book.match(prompt));
+      // Просьба, а не знакомство: если человек что-то просит — «нарисуй», «покажи», «напомни», — это не слова о
+      // себе. Глагол в повелительном наклонении проверяется целиком, чтобы «я парень в куртке» без просьбы остался
+      // словами о себе.
+      const busyTask = /(?:^|[\s,.!—])(?:нарису|портрет|опиш|расскаж|перевед|напомн|найд|поищ|покаж|сделай|включ|выключ|подбер|придум|сочин|посчит)/iu.test(prompt);
+      // И описание внешности — тоже не знакомство: «мне 30 лет, я парень в чёрной куртке» — это для рисунка. Слово
+      // рода в такой фразе есть, но рядом стоят приметы: возраст, одежда, волосы. Тогда пол не записываем — пусть
+      // реплика идёт туда, куда её послали.
+      const looks = /мне\s+\d+\s*(?:лет|год)|куртк|пальто|волос|очк|бород|стрижк|причёск|кед|джинс|плать|рубашк|футболк|шрам|тату|макияж|серьг/iu.test(prompt);
+      if (gender && !busyTask && !looks && !aboutFamily && !/я\s+(?:не|же|ведь)\s+(?:знаю|уверен)/iu.test(prompt)) {
+        const saved = await person.set(actorId, gender, said ? "said" : "fixed").catch(() => ({ ok: false }));
+        if (saved.ok) {
+          // Прежний факт был другим — человек его исправил: сказать об этом, а не делать вид, что так и было.
+          const flip = saved.changed && saved.before?.known;
+          return ruled(await say(turn, flip
+            ? `Поправила: ${genderWord(gender, { formal: turn.manner?.formal !== false })}. Спасибо, что сказали, — теперь буду в словах это держать.`
+            : `${you(turn, "Поняла", "Поняла")} — запишу: ${genderWord(gender, { formal: turn.manner?.formal !== false })}. И ничего больше из этого не следую: обращение в роде — не права и не оценка.`));
+        }
       }
     }
     // «Как меня зовут?», «зови меня по имени» — отвечает тем, что человек сам сказал о себе (0.36.1): раньше это
@@ -8555,7 +8684,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
     // придумает роль, ID и «полный доступ» — и это уже случалось. Честное «не
     // знаю» дешевле красивой выдумки.
     if (FACT_QUESTION.test(prompt)) {
-      return ruled(await say(turn, `Профиль, роль и награды ведёт ${SISTER} — у меня этих данных нет, и придумывать их я не стану. ${you(turn, "Спросите", "Спроси")} её: «покажи профиль».`));
+      return ruled(await say(turn, `Профиля, роли и наград я не веду — этих данных у меня нет, и придумывать их не стану. Свой профиль в Telegram можно спросить словами.`));
     }
 
     // Идёт сцена или языковая практика — всё, что не просьба (те разобраны выше), уходит туда:

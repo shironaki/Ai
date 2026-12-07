@@ -17,6 +17,9 @@
  * Что где: транспорт — `tgcloud/lib/vk.js` (проверен без сети), память — `tgcloud/lib/localkit.js`, сердце — то же
  * `tgcloud/lib/heart.js`, что у Telegram, без единой правки. Отсюда только сеть ВК и цикл опроса.
  */
+import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { createVk } from "../tgcloud/lib/vk.js";
 import { openLocalDb } from "../tgcloud/lib/localkit.js";
 import { loadSettings, vkTroubleText } from "../tgcloud/lib/settings.js";
@@ -162,6 +165,53 @@ if (mode === "once") {
  * памяти (`~/.heart-vk.db`), что и всё остальное, — перезапуск их не сбрасывает, а долгая пауза видна: сердце
  * compares разницу и не врёт о точности.
  */
+/**
+ * Обновление на ходу (0.73.0, сообщение 91: «автообновление на ВК не работает, приходится перезапускать»).
+ *
+ * Почему не работало. Обновлял телефон — тот самый `phone.sh run`: он берёт ветку, переходит на новый коммит и
+ * перезапускает **себя**. Бот ВК при этом — отдельный процесс, запущенный из той же папки: `node` уже прочитал
+ * модули в память, и подмена файлов под ним ничего не меняет до перезапуска. Отсюда и «приходится перезапускать».
+ *
+ * Что теперь. Раз в `VK_SYNC_EVERY` секунд (по умолчанию — минута) бот смотрит на тот же коммит, что и телефон, и
+ * на свою сборку. Коммит сменился — он мягко выходит с кодом 75, а `phone.sh vk` запускает его снова уже на новых
+ * файлах. Сборка сменилась без нового коммита (`node --check` правил) — та же история. Папка грязная — не трогаем
+ * ничего: чужие правки не наша забота.
+ *
+ * `VK_SYNC=0` выключает: тогда бот живёт на том, что было при запуске.
+ */
+const SYNC_EVERY = Math.max(0, Number(process.env.VK_SYNC_EVERY ?? 60) || 0);
+const syncOn = SYNC_EVERY > 0 && String(process.env.VK_SYNC ?? "1") !== "0";
+const REPO = fileURLToPath(new URL("..", import.meta.url));
+const BUILD_NOW = (() => { try { return String(readFileSync(new URL("../tgcloud/lib/heart.js", import.meta.url), "utf8").match(/^export const BUILD = "([^"]+)";/mu)?.[1] ?? ""); } catch { return ""; } })();
+/** Тихо спросить git, ничего не меняя: только чтение. */
+function gitText(args) {
+  try { return String(execFileSync("git", ["-C", REPO, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 8000 }) ?? "").trim(); } catch { return ""; }
+}
+const headNow = () => gitText(["rev-parse", "HEAD"]);
+let seenHead = headNow(), seenBuild = BUILD_NOW;
+/**
+ * Коммит сменился — выйти и родиться снова. `phone.sh vk` ждёт именно этот код и перезапускает бота: так модули
+ * читаются заново, а память (`~/.heart-vk.db`) остаётся на месте.
+ */
+function followBuild(where) {
+  if (!syncOn) return false;
+  const head = headNow();
+  if (!head) return false;
+  if (head !== seenHead) {
+    console.log(`ВК: пришёл коммит ${head.slice(0, 7)} — перезапускаюсь, чтобы работать на нём (${where}). Память на месте.`);
+    return true;
+  }
+  let build = "";
+  try { build = String(readFileSync(new URL("../tgcloud/lib/heart.js", import.meta.url), "utf8").match(/^export const BUILD = "([^"]+)";/mu)?.[1] ?? ""); } catch { /* файла нет — сборка не сменится */ }
+  if (build && seenBuild && build !== seenBuild) {
+    console.log(`ВК: сборка в папке ${build}, а работаю на ${seenBuild} — перезапускаюсь (${where}).`);
+    return true;
+  }
+  seenHead = head; seenBuild = build || seenBuild;
+  return false;
+}
+const RESTART_CODE = 75;
+
 const TICK_EVERY = Math.max(0, Number(process.env.VK_TICK_EVERY ?? 60) || 0);
 const ticking = TICK_EVERY > 0 && String(process.env.VK_TICK ?? "1") !== "0";
 let lastTick = 0;
@@ -180,6 +230,8 @@ else console.log("ВК: будильника нет (VK_TICK=0 или VK_TICK_EV
 for (;;) {
   // Пока очередь ждёт события до двадцати пяти секунд, часы проверяются до и после ожидания: напоминание не
   // опаздывает на весь срок Long Poll.
+  // Новый коммит или сборка — выходим до опроса очереди: телефон поднимет бота заново уже на новых файлах.
+  if (followBuild("перед ударом")) { db.close(); process.exit(RESTART_CODE); }
   await tick();
   const updates = await once().catch((error) => { console.error(`ВК: очередь не прочитана — ${error.message}`); return []; });
   await take(updates);
@@ -188,4 +240,5 @@ for (;;) {
   // после пачки `once()` и так ждёт следующего события до двадцати пяти секунд, и лишние 300 мс были платой ни за что
   // (0.72.18: владелец заметил, что бот отвечает «слегка с задержкой»).
   if (!updates.length) await new Promise(done => setTimeout(done, 300));
+  if (followBuild("после ответа")) { db.close(); process.exit(RESTART_CODE); }
 }

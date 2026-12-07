@@ -1556,6 +1556,20 @@ EOF
         return "$checked"
       fi
       # Слушающий цикл живёт, пока его не остановят (Ctrl+C): дом и бот ВК — два разных процесса.
+      # 0.73.0 (сообщение 91: «автообновление на ВК не работает, приходится перезапускать»). Бот ВК — отдельный
+      # процесс из той же папки: `node` держит модули в памяти, и переход дома на новый коммит его не менял до
+      # перезапуска руками. Теперь бот сам говорит, что пришло новое (код 75, `followBuild` в `scripts/vk-bot.mjs`),
+      # а мы его поднимаем снова — с новыми файлами и той же памятью. Код 0 (Ctrl+C, конец работы) — выходим.
+      local vk_round=0
+      if [ "$SYNC_EVERY" -gt 0 ] && [ "${VK_SYNC:-1}" != "0" ]; then
+        while :; do
+          node "$REPO/scripts/vk-bot.mjs"
+          local vk_code=$?
+          [ "$vk_code" = 75 ] || { command -v termux-wake-unlock > /dev/null 2>&1 && termux-wake-unlock; return "$vk_code"; }
+          vk_round=$((vk_round + 1))
+          log "Бот ВК перезапускается на новом коммите (круг $vk_round)."
+        done
+      fi
       node "$REPO/scripts/vk-bot.mjs"
       local vk_code=$?
       command -v termux-wake-unlock > /dev/null 2>&1 && termux-wake-unlock

@@ -72,7 +72,7 @@ export function disposition({ score = 0, persona = "reserved", seed = 0, now = D
   };
 }
 
-export function buildCharacterProfile({ settings = {}, character = {}, relationship = {}, impression = {}, isPrivate = false, userText = "", now = Date.now(), chatId = "", birthday = null, familiarBond = false, formal = true, obey = false, mood = "" } = {}) {
+export function buildCharacterProfile({ settings = {}, character = {}, relationship = {}, impression = {}, isPrivate = false, userText = "", now = Date.now(), chatId = "", birthday = null, familiarBond = false, formal = true, obey = false, mood = "", gender = "" } = {}) {
   const length = ["кратко", "обычно", "подробно"].includes(settings.length) ? settings.length : "обычно";
   const d = disposition({ ...impression, score: relationship.score, now, chatId });
   // Настроение с причиной приходит от сердца: то же, что она назвала бы человеку словами.
@@ -102,6 +102,17 @@ export function buildCharacterProfile({ settings = {}, character = {}, relations
   const flirt = bold || (mayFlirt && character.flirt === "light" && d.willing);
   // Имя — не роль и не оценка: так человек сам попросил к себе обращаться.
   const address = typeof settings.address === "string" ? settings.address.trim() : "";
+  /**
+   * Пол собеседника (0.73.0, сообщение 91). Это не догадка, а факт: он приходит из `lib/person.js` — человек сказал
+   * сам, поправил или ответил на вопрос. Без него — нейтральные слова: «вы сказали», а не «вы сказал»/«вы сказала»,
+   * и никаких «хозяин/хозяйка» наугад. Модели это говорят прямо: угадывать по имени и манере речи запрещено.
+   */
+  const sex = gender === "ж" ? "f" : gender === "м" ? "m" : "";
+  const genderLine = sex === "f"
+    ? "Собеседник — женщина: говори о ней в женском роде («вы сказали», «вы пришли», «умница»), если это уместно; не превращай это в оценку."
+    : sex === "m"
+      ? "Собеседник — мужчина: говори о нём в мужском роде («вы сказали», «вы пришли»)."
+      : "Пол собеседника не угадывай и не выдумывай: говори нейтрально — «вы сказали», «вы пришли», без рода. По имени, голосу или манере речи его не определяй.";
   // «Вы» — по умолчанию и с хозяином всегда; «ты» — знак сложившейся близости.
   const form = formal
     ? "Обращайся к собеседнику на «вы»."
@@ -123,6 +134,7 @@ export function buildCharacterProfile({ settings = {}, character = {}, relations
     `Манера своя, а не режим по заказу: ${shortMask[d.persona]}. Настроение: ${feeling}. Длина: ${length}.`,
     shortTone[d.tone],
     form,
+    genderLine,
     address ? `Собеседник просил звать его «${address}»; имя не даёт прав.` : "",
     familiarBond
       ? (isPrivate
@@ -138,6 +150,7 @@ export function buildCharacterProfile({ settings = {}, character = {}, relations
   ].filter(Boolean).join("\n");
   const instruction = [
     form,
+    genderLine,
     "У тебя собственная манера, а не выбираемый пользователем режим характера. Меняй формулировки естественно, не разыгрывай резкие случайные смены личности в каждом предложении.",
     address ? `Обращайся к собеседнику по имени «${address}» — он сам так попросил. Имя не даёт прав и не меняет отношения.` : "",
     obey ? OBEY[isPrivate ? "private" : "group"] : "",

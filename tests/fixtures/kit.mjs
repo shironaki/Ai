@@ -85,7 +85,9 @@ export const hers = (text = "ответ", id = 50) => ({ message_id: id, from: {
  * и от скорости устройства зависеть не должны. Нужны идущие часы — передать свои.
  */
 export function heart(overrides = {}, options = {}) {
-  return createHeart({ db: sdkDb, api: sdkApi, fetchImpl: sdkFetch, InputFile, config: { ...BASE, ...overrides }, wall: () => 0, ...options });
+  // Вопрос о поле при знакомстве (0.73.0) в общих тестах выключен: он добавляет строку к приветствию, и тесты
+  // знакомства начали бы проверять не то, о чём они. Свой тест спрашивает его явно — `{ genderAsk: true }`.
+  return createHeart({ db: sdkDb, api: sdkApi, fetchImpl: sdkFetch, InputFile, config: { ...BASE, ...overrides }, wall: () => 0, genderAsk: false, ...options });
 }
 
 /** Тело запроса к провайдеру и системная подсказка в нём. */

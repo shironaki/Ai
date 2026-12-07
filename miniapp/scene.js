@@ -896,7 +896,21 @@ function boxBack(c) {
   const { x, y, w } = BOX;
   return `<path d="M${x} ${y + 5} h${w} v10 h-${w}z" fill="${dk(c.boxDark, 0.25)}"/><path d="M${x} ${y + 5} l-9 -8 h16 l5 8z M${x + w} ${y + 5} l9 -8 h-16 l-5 8z" fill="${c.boxDark}"/><path d="M${x - 9} ${y - 3} h16 M${x + w + 9} ${y - 3} h-16" stroke="${lt(c.box, 0.3)}" stroke-width="1"/>`;
 }
-function boxFront(g, c) {
+/**
+ * Лапы на переднем краю коробки (0.73.0, сообщение 91: «Байт спит за коробкой, а не в ней»).
+ *
+ * Прежняя коробка рисовала кота до передней стенки, и стенка была высотой в шесть точек: кот был виден почти
+ * целиком и читался как стоящий за коробкой. Пустая коробка объясняла себя сама (внутри пусто), а с котом — нет:
+ * две лапы, лежащие на краю, — единственная деталь, которая однозначно говорит «он внутри». Рисуются они поверх
+ * стенки (в `boxFront`), а не под ней.
+ */
+const pawsOver = (c) => {
+  const { x, y, w } = BOX, lx = x + 13.4, rx = x + w - 13.4, ly = y + 12.6;
+  // Подушечка и три пальца — той же шерстью, что и кот: на краю коробки видно, что это лапа, а не украшение стенки.
+  const one = (px) => `<g fill="${c.cat}" stroke="${dk(c.cat, 0.3)}" stroke-width="0.45" stroke-opacity="0.45"><circle cx="${px - 2.1}" cy="${ly - 1.9}" r="1.2"/><circle cx="${px}" cy="${ly - 2.5}" r="1.3"/><circle cx="${px + 2.1}" cy="${ly - 1.9}" r="1.2"/><ellipse cx="${px}" cy="${ly + 0.5}" rx="3.1" ry="2.3"/></g>`;
+  return one(lx) + one(rx);
+};
+function boxFront(g, c, inBox = false, fur = c) {
   const { x, y, w, h } = BOX;
   return [
     shadow(g, x + w / 2, y + h + 1, 36, 4, 0.3),
@@ -904,6 +918,8 @@ function boxFront(g, c) {
     `<rect x="${x + w / 2 - 5}" y="${y + 10}" width="10" height="${h - 10}" fill="${lt(c.box, 0.3)}" opacity="0.7"/><rect x="${x}" y="${y + 10}" width="${w}" height="1.6" fill="${lt(c.box, 0.4)}"/>`,
     paw(x + 14, y + 23, dk(c.boxDark, 0.25), 1.2),
     `<path d="M${x + w - 18} ${y + 28} v-9 l-3.4 3.4 M${x + w - 18} ${y + 19} l3.4 3.4 M${x + w - 9} ${y + 28} v-9 l-3.4 3.4 M${x + w - 9} ${y + 19} l3.4 3.4" fill="none" stroke="${dk(c.boxDark, 0.25)}" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>`,
+    // Байт в коробке (0.73.0): лапы на переднем краю — «он внутри», а не «за коробкой».
+    inBox ? pawsOver(fur) : "",
   ].join("");
 }
 function yarn(g, c) {
@@ -2699,7 +2715,10 @@ function catSpot(place, shape, pose = null) {
     case "chair": return shape === "claw" ? { x: chairAt(-60, 0)[0] - 13, y: CLAW_Y, layer: "front", mirror: true } : lap;
     case "pillow": return { x: 300, y: 485, layer: "front", bare: true };
     case "desk": return { x: 364, y: 316, layer: "desk", shade: true };
-    case "box": return { x: BOX.x + BOX.w / 2 + 1, y: BOX.y + 21, layer: "box" };
+    // Внутри коробки (0.73.0): ниже и мельче, чем стоя на полу. Прежде кот был виден почти целиком над стенкой в
+    // шесть точек — и читался стоящим за коробкой; теперь над краем только спина и голова, а лапы лежат на краю
+    // (`pawsOver`). y — линия, на которой он «стоит» внутри: дно коробки, а не её передняя стенка.
+    case "box": return { x: BOX.x + BOX.w / 2 + 1, y: BOX.y + 24, layer: "box", k: 0.95 };
     // Она лежит на ковре — Байт устраивается у неё под боком, а не на лице.
     case "near": return { x: herLies ? 262 : 176, y: 497, layer: "front", k: 1.2 };
     // На шкафу — с правого края, хвостом к стене: так он закрывает календарь, а её рисунок остаётся виден.
@@ -2989,7 +3008,10 @@ function insideOf(view = {}, options = {}) {
   const painted = (name, how) => paintedThing(g, pic, name, part, { ...how, off: dark });
   const lift = (dy, body) => (pic && body ? at(0, dy, body) : body);
   // Коробка на картинке написана целиком; Байт в ней — и её передняя стенка встаёт поверх него.
-  const box = pic ? on("box") + (pet?.layer === "box" ? painted("boxFront") : "") : boxBack(c) + on("box") + boxFront(g, c);
+  // В коробке ли Байт: тогда её передняя стенка рисуется с его лапами на краю (0.73.0). Пустая коробка — как была.
+  const inBox = pet?.layer === "box" && !pet?.walk;
+  // Лапы на краю — его шерстью (`catPal`), а не цветом мебели: иначе они выглядят чужими.
+  const box = pic ? on("box") + (pet?.layer === "box" ? painted("boxFront") : "") : boxBack(c) + on("box") + boxFront(g, c, inBox, catPal(part, f));
 
   const parts = [
     glass(g, part, sky, ajar, view.glow), pic ? paintedRoom(g, pic, part, dark) : walls(g, c), pic ? "" : windowFrame(g, c),

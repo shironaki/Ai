@@ -108,8 +108,16 @@ export const CONFIG = Object.freeze({
   // deployment. The channel is the only transport: both bots are its admins, so
   // both receive every post. Empty values keep the bridge off and the heart
   // fully self-sufficient.
-  ABILITIES_CHANNEL_ID: "-1004294683725",
-  ABILITIES_SECRET: "most-chanel-yui-ai-2026-02-07-2503",
+  //
+  // 0.73.0: связь с Юи отключена по слову владельца («отрубаем полностью,
+  // пока я не скажу»). Номер канала и секрет сняты не потому, что их забыли,
+  // а чтобы их не было: пока строка `ABILITIES_CHANNEL_ID` пуста, `open()` в
+  // `lib/abilities.js` возвращает false, сердце не пишет в канал, не ждёт
+  // ответа и не тратит на это полминуты каждого хода. Включить обратно —
+  // вписать номер канала и секрет сюда (или сердце на телефоне возьмёт их из
+  // `AI_EXTRA_KEYS`-подобной строки, см. phone.sh: HEART_BRIDGE=«канал:секрет»).
+  ABILITIES_CHANNEL_ID: "",
+  ABILITIES_SECRET: "",
 
   // Дверь приложения (0.54.0, docs/DOOR.md): второй вход в комнату — для отдельного приложения, подписанными
   // постами в закрытый канал. Ключ двери здесь не пишется: хранилище открытое. Он живёт на телефоне строкой
