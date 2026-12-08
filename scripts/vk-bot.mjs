@@ -22,7 +22,7 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { createVk } from "../tgcloud/lib/vk.js";
 import { openLocalDb } from "../tgcloud/lib/localkit.js";
-import { loadSettings, vkTroubleText } from "../tgcloud/lib/settings.js";
+import { loadSettings, vkTroubleText, filesHaveKeys, vkNotes } from "../tgcloud/lib/settings.js";
 
 // Настройки — из `~/.heart.env`, как у всего телефона (0.72.17, сообщение владельца: «я же указал и группу, и токен и
 // владельца» — указал, а скрипт смотрел только в окружение). Окружение сильнее файла.
@@ -94,6 +94,8 @@ if (mode === "check") {
     const server = await method("groups.getLongPollServer", { group_id: groupId });
     console.log(`ВК: Long Poll ${server?.server ? "включён" : "не настроен"}`);
   } catch (error) { console.error(`ВК: Long Poll не отдаётся — включите его и право «Управление сообществом» — ${error.message}`); process.exit(1); }
+  // 0.73.0: заодно сказать, что бот делает сам и что выключали — `VK_TICK` и `VK_SYNC` из файла телефона.
+  for (const note of vkNotes({ env: process.env, have: filesHaveKeys() })) console.log(`ВК: ${note}`);
   console.log("ВК: проверка пройдена — можно запускать без --check.");
   process.exit(0);
 }
@@ -224,8 +226,9 @@ async function tick(force = false) {
     if (out?.ok === false && out.code !== "build_mismatch") console.error(`ВК: будильник — ${out.code ?? "без ответа"}`);
   } catch (error) { console.error(`ВК: будильник не сработал — ${error.message}`); }
 }
-if (ticking) console.log(`ВК: будильник — раз в ${TICK_EVERY} с (VK_TICK=0 выключает).`);
-else console.log("ВК: будильника нет (VK_TICK=0 или VK_TICK_EVERY=0): просыпаюсь только от сообщений.");
+// Что бот делает сам и что из этого выключали (0.73.0: владелец спросил «что за VK_TICK=0?» — значит, строка в
+// `~/.heart.env` должна объясняться при запуске, а не искаться в документации).
+if (mode !== "check") for (const note of vkNotes({ env: process.env, have: filesHaveKeys() })) console.log(`ВК: ${note}`);
 
 for (;;) {
   // Пока очередь ждёт события до двадцати пяти секунд, часы проверяются до и после ожидания: напоминание не
