@@ -1121,6 +1121,27 @@ build, side_effects: "none" }` — без чтения и записи.
 в `<defs id="store">` → `settleRoom` → `paint()` с `options.room` → `scene.drawParts` рисует части со ссылками
 `<use href="#r-room-…">`. Вещь с листа — вложенный `<svg viewBox="место на листе">` со ссылкой на лист.
 
+## Что добавила 0.73.0: где что лежит
+
+Письмо 91: голос в комнате, Байт в коробке, ВК сам, один человек на двух площадках, пол.
+
+| Что | Где |
+| --- | --- |
+| Разрешение микрофона заранее | `micAsk`, `micWarm`, `VOICE_WARM_MS` в `miniapp/app.js`; зовутся при открытии панели слов, не на нажатие |
+| Короткая запись не тишина | порог `clip.size < 150` (было 400: контейнер webm сам весит около двухсот); «Микрофон молчит» и «Ничего не записалось» — разные строки; хвост записи досылается по `stop` |
+| Расслышанное под ответом | `logic.scrub(result.heard, 400)` + снятие `«»<>` — в `say` страницы через `state.said`; сердце возвращает `heard` из `roomHeard` |
+| Голос у сердца | `roomHeard` → `senses.hearBytes`; предел `VOICE_MAX` 600 000 знаков, `VOICE_SECONDS` 60; отказ `big`/`long` в `roomdoor.js` |
+| Байт в коробке | `boxFront(g, c, inBox, fur)` в `miniapp/scene.js`; `inBox` — из вида комнаты (`view.cat.place`) |
+| ВК берёт новую сборку | `followBuild`, `RESTART_CODE = 75`, `VK_SYNC_EVERY` (60 с) в `scripts/vk-bot.mjs`; `phone.sh vk` перезапускает по коду 75 |
+| Связка площадок | `LINK_KEY`, `VK_LINK_KEY`, `linkPerson`, `readLink` в `tgcloud/lib/personal.js`; разборы `platformSaid`, `vkIdSaid` |
+| Связка в разговоре | блок в настройках лички (`heart.js`, до модели): запись словом человека и ответ «вы у меня один человек»; `readLinkOf` в подсказке и в приветствии |
+| Пол | тот же `personal.js`: `GENDER_KEY`, `ASKED_KEY`, `genderSaid`, `genderFixed`, `genderQuestion`, `createPerson`; guards `busyTask`, `looks`, `aboutFamily` — в `heart.js` |
+| Пол для модели | `gender` в `buildCharacterProfile` (`tgcloud/lib/ai-character.js`), строка `genderLine` — в тексте и в инструкции |
+| Отказ без сестры | `describeSister`, `missingAbilityText` в `tgcloud/lib/sibling.js`: «не входит в мои умения» вместо «её здесь нет» |
+| Подсказки внизу комнаты | `HINTS`, `hintsFor` в `miniapp/logic.js`; `data-hints` и строка `.actions` в `miniapp/app.js` и `index.html` |
+| Мост закрыт по слову | `ABILITIES_CHANNEL_ID`/`ABILITIES_SECRET` пусты в `tgcloud/lib/config.js`; `open()` в `lib/abilities.js` — false |
+| Тесты | `tests/heart.test.mjs` (связка), `tests/vk.test.mjs` (связка на ВК), `tests/miniapp.test.mjs` (микрофон, расслышанное), `tests/upload.test.mjs` (модулей 99, вес) |
+
 ## Что добавила 0.70.0: где что лежит
 
 Пижама с облаками — третий наряд (сообщение 86; идея 157).
