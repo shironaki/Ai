@@ -87,14 +87,17 @@ export function vkNotes({ env = process.env, have = new Set() } = {}) {
   };
   const off = (name) => String(env[name] ?? "").trim() === "0";
   const from = (name) => (have.has(name) ? ` — ${name}=0, и это в файле телефона` : "");
+  // Явная единица — тоже ответ, а не то же молчание (0.74.0): образец файла ключей теперь пишет `VK_TICK=1` и
+  // `VK_SYNC=1` открыто, и человек, увидев единицу, хочет знать, что это значит.
+  const on = (name) => (String(env[name] ?? "").trim() === "1" && have.has(name) ? ` — ${name}=1, и это в файле телефона` : "");
   const tickEvery = num("VK_TICK_EVERY", 60), syncEvery = num("VK_SYNC_EVERY", 60);
   const notes = [];
   if (off("VK_TICK")) notes.push(`часы не бьют${from("VK_TICK")}: напоминания, отложенные ответы и утренняя сводка сами не придут — только после вашего сообщения`);
   else if (tickEvery <= 0) notes.push(`часы не бьют${from("VK_TICK_EVERY") || " — VK_TICK_EVERY=0"}: напоминания сами не придут`);
-  else notes.push(`часы бьют раз в ${tickEvery} с: напоминания, отложенные ответы и утренняя сводка приходят в ВК сами`);
+  else notes.push(`часы бьют раз в ${tickEvery} с${on("VK_TICK")}: напоминания, отложенные ответы и утренняя сводка приходят в ВК сами`);
   if (off("VK_SYNC")) notes.push(`новую сборку не беру сам${from("VK_SYNC")}: после публикации нужен перезапуск`);
   else if (syncEvery <= 0) notes.push(`новую сборку не беру сам${from("VK_SYNC_EVERY") || " — VK_SYNC_EVERY=0"}: после публикации нужен перезапуск`);
-  else notes.push(`новую сборку беру сам: раз в ${syncEvery} с сверяю коммит и сборку и перезапускаюсь на новых файлах`);
+  else notes.push(`новую сборку беру сам${on("VK_SYNC")}: раз в ${syncEvery} с сверяю коммит и сборку и перезапускаюсь на новых файлах`);
   return notes;
 }
 

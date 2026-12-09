@@ -1121,6 +1121,26 @@ build, side_effects: "none" }` — без чтения и записи.
 в `<defs id="store">` → `settleRoom` → `paint()` с `options.room` → `scene.drawParts` рисует части со ссылками
 `<use href="#r-room-…">`. Вещь с листа — вложенный `<svg viewBox="место на листе">` со ссылкой на лист.
 
+## Что добавила 0.74.0: где что лежит
+
+Письмо 92: микрофон одной дорожкой, вещи чаще, тише отклик, меню проверки, словарь о доме.
+
+| Что | Где |
+| --- | --- |
+| Одна дорожка микрофона | `micState`, `micTrack`, `micLet`, `micLater` в `miniapp/app.js`; `micWarm` только спрашивает `permissions.query`, без `getUserMedia`; отпускание — в `rest` и через `micLater(60_000)` после записи |
+| Запись без паузы прогрева | `speakIt`: `voiceWatch` → `MediaRecorder` сразу; `VOICE_WARM_MS`/`VOICE_LEVEL_MS` удалены; «молчит» и «пусто» различает `voicePeakNow` в конце записи |
+| Тише отклик в руке | `BUZZ_KIND` в `miniapp/app.js`: `light`/`medium` → `soft`, `error` → `error` |
+| Тише звук касания и щелчка | `SHOTS.pat` (190→150 Гц на 0.1 с), `SHOTS.click` (highpass 1900, вдвое тише) в `miniapp/sound.js` |
+| Строка-подсказка убрана | `#hint` нет в `miniapp/index.html`, `paint()` в `app.js`, тесте `tests/miniapp.test.mjs` |
+| Меню проверки | `#dev` в `index.html`; `devShown`, `devOpen`, `paintDev`, `copyText`, обработчики `devLook`/`devMic`/`devSound`/`devCopy` в `app.js`; открывается долгим нажатием `#foot` (`footHold`, 600 мс) |
+| Вещи чаще | `ITEMS` в `tgcloud/lib/room.js`: 3/7/12/18/25/40/70/365 |
+| Первый день не теряется | `daysWith` в `tgcloud/lib/personal.js`: `getChecked` (база молчит — не ноль), восстановление по `heart:last` и `heart:album`, запись через `setIfAbsent` |
+| «Где я живу» | `WHERE_I_LIVE`, `nameQuestion` → `"where"` в `personal.js`; ответ в `heart.js` (рядом с «как меня зовут»), город из `settings.city` |
+| Отказ «предложи ответы» | `proposeWords` в `heart.js`: называет фразу из списка и готовую строку урока |
+| Латинская фраза без кавычек | `LATIN` в `tgcloud/lib/taught.js` (`parseTeach`): фраза целиком латиницей — сразу `add`, без переспроса про двоеточие |
+| Часы ВК в образце ключей | `scripts/phone.sh` (`keys_template`): `VK_TICK=1`, `VK_SYNC=1` и пояснения; `on()`/`from()` в `tgcloud/lib/settings.js` объясняют и единицу |
+| Тесты | `tests/profile.test.mjs` (дни знакомства), `tests/room.test.mjs` и `tests/miniapp.test.mjs` (новая лестница), `tests/unheard.test.mjs` («где я живу», отказ), `tests/vksettings.test.mjs` (единица в файле) |
+
 ## Что добавила 0.73.0: где что лежит
 
 Письмо 91: голос в комнате, Байт в коробке, ВК сам, один человек на двух площадках, пол.

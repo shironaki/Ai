@@ -122,3 +122,28 @@ test("«оформи профиль»: ставит себе «О себе» и 
   assert.equal(chats().length, 2);
   assert.equal(calls("setMyDescription").length, 2);
 });
+
+test("0.74.0, дни знакомства: пропал первый день — считается по следам (последняя реплика, альбом), а не с нуля; база молчит — не выдумываем", async () => {
+  const { createPersonal, FIRST_KEY, LAST_KEY_OF } = await import("../tgcloud/lib/personal.js");
+  const NOW = Date.parse("2026-12-08T10:00:00Z");
+  const where = (map) => ({
+    get: async key => (map.has(key) ? JSON.parse(map.get(key)) : null),
+    getChecked: async key => ({ ok: true, value: map.has(key) ? JSON.parse(map.get(key)) : null }),
+    setIfAbsent: async (key, value) => { if (!map.has(key)) map.set(key, JSON.stringify(value)); return true; },
+    set: async (key, value) => { map.set(key, JSON.stringify(value)); return true; },
+    remove: async key => map.delete(key),
+  });
+  // Ключа нет, но разговор был: последняя реплика — тридцать пять дней назад.
+  const kv = new Map([[LAST_KEY_OF(5), JSON.stringify({ at: NOW - 35 * 86_400_000, day: "2026-11-03" })]]);
+  const personal = createPersonal({ store: where(kv), now: () => NOW });
+  assert.deepEqual(await personal.daysWith(5), { days: 35, at: NOW - 35 * 86_400_000 }, "день восстановлен по следу, а не сегодняшний");
+  assert.equal(JSON.parse(kv.get(FIRST_KEY(5))).at, NOW - 35 * 86_400_000, "восстановленный день записан");
+  // Альбом помнит рисунок, который она рисовала раньше последней реплики, — берётся самый ранний след.
+  const album = new Map([["heart:album:5", JSON.stringify({ items: [{ q: "кот", at: NOW - 50 * 86_400_000 }, { q: "дом", at: NOW - 20 * 86_400_000 }] })]]);
+  assert.equal((await createPersonal({ store: where(album), now: () => NOW }).daysWith(5)).days, 50);
+  // Следов нет вовсе — сегодня, и это сказано как ноль дней.
+  assert.deepEqual(await createPersonal({ store: where(new Map()), now: () => NOW }).daysWith(5), { days: 0, at: NOW });
+  // База не ответила — не «впервые вижу»: день не выдумывается и запись не переписывается.
+  const quiet = { get: async () => null, getChecked: async () => ({ ok: false }), setIfAbsent: async () => false };
+  assert.deepEqual(await createPersonal({ store: quiet, now: () => NOW }).daysWith(5), { days: 0, at: NaN, unsure: true });
+});

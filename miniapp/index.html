@@ -104,7 +104,7 @@ button.main { background: var(--accent); border-color: var(--accent); color: var
 .chip .wave { opacity: 0.25; transition: opacity 0.2s; }
 .chip[aria-pressed="true"] .wave { opacity: 1; }
 
-.hint, .foot { margin: 0; color: var(--dim); font-size: 12.5px; text-align: center; }
+.foot { margin: 0; color: var(--dim); font-size: 12.5px; text-align: center; }
 .foot { font-size: 11px; opacity: 0.8; }
 
 /* Сердечко над тем, о ком позаботились. */
@@ -378,6 +378,14 @@ button.main { background: var(--accent); border-color: var(--accent); color: var
 .foot:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 #app[data-down="1"] .foot { color: var(--accent); }
 .oops { margin: 6px 0 0; padding: 8px 10px; border-radius: 10px; background: rgba(0, 0, 0, 0.18); font: 11px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-word; text-align: left; user-select: text; -webkit-user-select: text; max-height: 40vh; overflow: auto; }
+/* Меню проверки (0.74.0): тёмная плашка под строкой «страница N», чтобы не путалась с её словами. */
+.dev { margin: 8px 0 0; padding: 10px 12px; border-radius: 12px; background: rgba(0, 0, 0, 0.24); text-align: left; }
+.dev h2 { margin: 0 0 6px; font-size: 12px; letter-spacing: 0.04em; text-transform: uppercase; opacity: 0.7; }
+.devfact { margin: 0 0 8px; font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
+.devrow { display: flex; flex-wrap: wrap; gap: 6px; }
+.devrow .main { flex: 1 1 auto; font-size: 13px; padding: 7px 10px; }
+.devsay { margin: 8px 0 0; font-size: 12.5px; }
+.dev > .chip { margin-top: 8px; }
 @media (prefers-reduced-motion: reduce) {
   #room *, #sky *, .rainbox *, .heart, #say.fresh, .actions button.busy { animation: none !important; }
   .rainbox { transition: none !important; }
@@ -449,9 +457,23 @@ button.main { background: var(--accent); border-color: var(--accent); color: var
       <button type="button" class="chip" id="brew" hidden><span>Чай: жасмин</span></button>
       <button type="button" class="chip" id="home" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.4 7.6 8 2.6l5.6 5v5.8H9.6V9.8H6.4v3.6H2.4z" fill="currentColor"/></svg><span>На главный экран</span></button>
     </div>
-    <p class="hint" id="hint">Нажимать можно и на сам рисунок: на неё (по голове — погладить), на Байта и его коробку, на миску, клубок, чайник, Колючку, на окно и на вещи; на ковёр — позвать Байта. Она и Байт живут и сами: посидите — увидите.</p>
-    <p class="foot" id="foot" role="button" tabindex="0" aria-expanded="false" aria-controls="oops" aria-label="Версия страницы. Нажмите — журнал ошибок"></p>
+    <p class="foot" id="foot" role="button" tabindex="0" aria-expanded="false" aria-controls="oops" aria-label="Версия страницы. Нажмите — журнал ошибок; нажмите и держите — меню проверки"></p>
     <pre class="oops" id="oops" hidden></pre>
+    <!-- Меню проверки (0.74.0) — только хозяину и только долгим нажатием на строку «страница N»: обычное нажатие
+         по-прежнему открывает журнал ошибок. Собрано из того, что владелец проверяет с телефона сам: что за сборка,
+         что с микрофоном и звуком, перечитать комнату, забрать журнал. Гостю его не видно и не нужно. -->
+    <section class="dev" id="dev" hidden aria-label="Меню проверки">
+      <h2>Проверка</h2>
+      <p class="devfact" id="devFacts"></p>
+      <div class="devrow" id="devRows">
+        <button type="button" class="main" id="devLook">Перечитать комнату</button>
+        <button type="button" class="main" id="devMic">Проверить микрофон</button>
+        <button type="button" class="main" id="devSound">Проверить звук</button>
+        <button type="button" class="main" id="devCopy">Забрать журнал</button>
+      </div>
+      <p class="devsay" id="devSay" hidden></p>
+      <button type="button" class="chip" id="devClose">Закрыть</button>
+    </section>
   </section>
 </main>
 <script type="module" src="./app.js"></script>

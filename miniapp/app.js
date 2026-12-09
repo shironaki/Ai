@@ -238,6 +238,8 @@ function scheduleTurn() {
 const REFRESH_MS = 10 * 60_000;
 const canTick = typeof applyTick === "function" && typeof changeOf === "function";
 let tickTimer = 0, lookedAt = 0;
+/** Картинка Аи в пути дольше `SPRITE_SLOW_MS` (0.74.0): выставляет `paint()`, читают футер и меню проверки. */
+let tardy = false;
 const tickLeft = () => (state.clock ? state.clock.at + state.clock.left - Date.now() : state.demo && typeof leftOf === "function" ? leftOf() : null);
 function scheduleTick() {
   clearTimeout(tickTimer);
@@ -610,10 +612,18 @@ const plural = (count, one, few, many) => {
   const tens = count % 100, ones = count % 10;
   return tens > 10 && tens < 20 ? many : ones === 1 ? one : ones >= 2 && ones <= 4 ? few : many;
 };
+/**
+ * Отклик в руке. 0.74.0, слово владельца «buzz слишком громкий/резкий»: `impactOccurred("medium")` на Android — это
+ * полноценный удар мотором на каждое действие, а «light» — тоже заметный толчок. В комнате действий много (забота,
+ * наряды, слова), и рука устаёт. Теперь самое сильное — `light`, а «medium» и «error» передаются как есть только для
+ * отказа: ошибку надо почувствовать. Всё остальное — «soft»: телефон отвечает еле заметно, как касание, а не удар.
+ */
+const BUZZ_KIND = Object.freeze({ light: "soft", medium: "soft", error: "error" });
 const buzz = (kind) => {
   try {
-    if (kind === "error") tg?.HapticFeedback?.notificationOccurred?.("error");
-    else tg?.HapticFeedback?.impactOccurred?.(kind);
+    const mapped = BUZZ_KIND[kind] ?? "soft";
+    if (mapped === "error") tg?.HapticFeedback?.notificationOccurred?.("error");
+    else tg?.HapticFeedback?.impactOccurred?.(mapped);
   } catch { /* вибрация не важнее комнаты */ }
 };
 
@@ -748,7 +758,7 @@ function paint() {
     drawn.sky = sky;
     drawn.moon = moon;
   }
-  let tardy = false;
+  tardy = false;
   if (canPaint) {
     const name = spriteOf(view);
     fetchSprite(name);
@@ -857,7 +867,6 @@ function paint() {
     $("scenePicked").hidden = !played;
     $("scenePicked").textContent = played ? `«${scene.options[scene.pick]}». ${scene.outcome} Новая сценка — завтра.` : "";
   }
-  $("hint").hidden = !state.ready;
   const tools = $("tools");
   if (tools) tools.hidden = !state.ready;
   paintSound();
@@ -873,8 +882,8 @@ function paint() {
   app.dataset.down = state.down ? "1" : "";
   paintOops();
   theme();
-  // Разрешение на микрофон спрашиваем здесь, а не на нажатие: кнопка «сказать» больше не прерывает речь вопросом
-  // (0.73.0). Только когда комната ответила — до этого `state.ready` ложно и спрашивать нечего.
+  // Разрешение на микрофон заранее не спрашиваем (0.74.0): телефонный вопрос всплывал посреди разговора, а второе
+  // открытие дорожки отдавало «микрофон молчит». Вход в комнату только узнаёт ответ телефона — без `getUserMedia`.
   micWarm();
 }
 
@@ -1205,19 +1214,15 @@ const VOICE_TYPES = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=o
  * 600 000 байт звука — примерно 440 000 знаков base64; берём с запасом в сотню тысяч.
  */
 const VOICE_MAX_CLIP = 600_000;
-/**
- * Сколько ждать после включения микрофона, прежде чем писать (0.73.0). На Android первые 200–400 мс дорожки —
- * тишина: нажатие сразу за разрешением записывало только её, и выходило «совсем тихо».
- */
-const VOICE_WARM_MS = 500;
-/** Сколько ждём настоящий звук после нажатия, прежде чем решить, что микрофон молчит (0.73.0). */
-const VOICE_LEVEL_MS = 2500;
-let recorder = null, recorded = [], recordStart = 0, recordTimer = 0, voiceLevel = null;
+let recorder = null, recorded = [], recordStart = 0, recordTimer = 0, voiceLevel = null, voiceCollected = null;
 const voiceAble = () => typeof window.MediaRecorder === "function" && typeof navigator?.mediaDevices?.getUserMedia === "function";
 /** Громкость дорожки: этим «микрофон не дал звука вовсе» отличается от «человек молчал». */
 function voiceWatch(stream) {
   const audio = typeof AudioContext === "function" ? new AudioContext() : null;
   if (!audio) return null;
+  // Касание — единственный момент, когда телефон разрешает звук: будим сразу, иначе «ноль громкости» будет про
+  // спящий контекст, а не про микрофон (0.74.0).
+  try { audio.resume?.(); } catch { /* проснётся сам, если сможет */ }
   try {
     const source = audio.createMediaStreamSource(stream), analyser = audio.createAnalyser();
     analyser.fftSize = 512;
@@ -1227,45 +1232,102 @@ function voiceWatch(stream) {
   } catch { audio.close?.(); return null; }
 }
 /**
- * Пик громкости: 0 — тишина, 1 — громко. `null` — «не знаю» (контекст спит до первого касания): «не знаю» запись
- * не запрещает, запрещает только заведомый ноль на работающем контексте.
+ * Пик громкости прямо сейчас: 0 — тишина, 1 — громко. `null` — «не знаю» (контекст спит или анализатора нет):
+ * «не знаю» ничего не запрещает, запрещает только заведомый ноль на работающем контексте (0.74.0).
  */
-async function voicePeak(watch, ms = 260) {
-  if (!watch) return null;
-  try { if (watch.audio.state === "suspended") await watch.audio.resume?.(); } catch { /* не проснулся — считаем «не знаю» */ }
-  await sleep(ms);
-  if (watch.audio.state !== "running") return null;
-  watch.analyser.getFloatTimeDomainData(watch.data);
-  let peak = 0;
-  for (const value of watch.data) peak = Math.max(peak, Math.abs(value));
-  return peak;
+function voicePeakNow(watch) {
+  if (!watch || watch.audio.state !== "running") return null;
+  try {
+    watch.analyser.getFloatTimeDomainData(watch.data);
+    let peak = 0;
+    for (const value of watch.data) peak = Math.max(peak, Math.abs(value));
+    return peak;
+  } catch { return null; }
 }
 /**
- * Разрешение на микрофон спрашивают заранее и один раз (0.73.0): в Telegram окно комнаты — своё хранилище разрешений,
- * и вопрос на нажатие прерывал речь. Не дали — в журнале страницы остаётся строка.
+ * Накопительный пик за запись (0.74.0). Мерять громкость только в конце нельзя: человек говорит «да» сразу после
+ * нажатия, дальше молчит — в конце там тишина, и вышло бы «микрофон молчит», хотя микрофон слышал. Поэтому пока идёт
+ * запись, пик подбирается по ходу (раз в `VOICE_PEAK_MS`), и «молчит» значит «за всю запись не было ни одного
+ * отсчёта». `null` — «не знаю»: спящий контекст или нет анализатора.
+ */
+const VOICE_PEAK_MS = 100;
+function voiceCollect(watch) {
+  const peak = { value: null, timer: 0 };
+  if (!watch) return peak;
+  peak.timer = setInterval(() => {
+    const now = voicePeakNow(watch);
+    if (now == null) return;
+    peak.value = Math.max(peak.value ?? 0, now);
+  }, VOICE_PEAK_MS);
+  return peak;
+}
+function voiceStop(peak) {
+  if (!peak) return null;
+  clearInterval(peak.timer);
+  return peak.value;
+}
+/**
+ * Разрешение на микрофон (0.73.0 → 0.74.0).
+ *
+ * В 0.73.0 его спрашивали заранее — `getUserMedia` из `paint()`, — и на этом всё сломалось: микрофон открывался
+ * **дважды**. Первый раз — вопросом в `micAsk` (дорожка сразу закрывалась), второй — записью. На телефоне владельца
+ * второй `getUserMedia` отдавал дорожку без единого отсчёта, и комната говорила «Микрофон молчит», хотя человек
+ * только что нажал «Разрешить» (скриншоты 08.12, 15:11: диалог поверх «Включаю микрофон…», через две секунды —
+ * «молчит»). Теперь порядок один и без повторов:
+ *
+ *   • `micState` только спрашивает телефон, что он уже решил, — и ничего не открывает;
+ *   • `micTrack` открывает дорожку **один раз** и держит её, пока комната на экране: та же дорожка, что ответила на
+ *     вопрос, идёт в запись. Второго вопроса и второй дорожки нет;
+ *   • страница свернулась (`rest`) или прошла минута без записи — дорожку отпускаем (`micLet`): индикатор
+ *     микрофона не горит зря, а следующее нажатие откроет её заново, уже без вопроса.
+ *
+ * Заранее разрешение больше не спрашивается: телефоны показывают этот вопрос по касанию, и «заранее» выходило
+ * вопросом посреди разговора — то есть тем самым, от чего 0.73.0 уходила.
  */
 let micAllowed = null;
-async function micAsk() {
-  if (micAllowed !== null) return micAllowed;
-  if (!voiceAble() || state.demo || !canCall) return (micAllowed = false);
+/** Что телефон уже сказал про микрофон: «granted», «denied» или «» (не знаем — спросят при нажатии). */
+async function micState() {
   try {
     const status = await navigator.permissions?.query?.({ name: "microphone" }).catch(() => null);
-    if (status?.state === "granted") { micAllowed = true; return true; }
-    if (status?.state === "denied") { micAllowed = false; return false; }
-  } catch { /* браузер без `permissions`: спросим дорожкой */ }
-  // Не спрашивали ещё: открываем и сразу отпускаем дорожку — вопрос человеку задан, микрофон за это время ничего
-  // не пишет и не слышит. `state` не трогаем: под рисунком её слова, а не «включаю микрофон».
-  let stream = null;
-  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { micAllowed = false; return false; }
-  stream.getTracks().forEach(track => track.stop());
-  micAllowed = true;
-  return true;
+    return status?.state === "granted" ? "granted" : status?.state === "denied" ? "denied" : "";
+  } catch { return ""; }
 }
-/** Микрофон спрашивают заранее и один раз: при входе в комнату — и после первого её ответа (окно могло смениться). */
+/**
+ * Дорожка микрофона, общая на заход. Открывается при первом нажатии и живёт, пока комната на экране; закрытая
+ * телефоном (перезвонили, другая программа забрала микрофон) открывается заново.
+ */
+let micStream = null, micIdle = 0;
+/** Отпустить микрофон: страница свёрнута или записей давно нет. */
+function micLet() {
+  clearTimeout(micIdle); micIdle = 0;
+  try { micStream?.getTracks().forEach(track => track.stop()); } catch { /* уже закрыт */ }
+  micStream = null;
+}
+/** Отпустить не сразу, а когда пройдёт `ms` без записи: так второе нажатие не спрашивает телефон заново. */
+function micLater(ms) { clearTimeout(micIdle); micIdle = setTimeout(micLet, ms); }
+/** Дорожка для записи: та же, что уже открыта, — или новая. */
+async function micTrack() {
+  if (micStream && micStream.getAudioTracks().some(track => track.readyState === "live")) return micStream;
+  micLet();
+  micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  micAllowed = true;
+  return micStream;
+}
+/**
+ * Что делать при входе в комнату: только узнать ответ телефона, ничего не открывая. Не знаем — узнаем при нажатии:
+ * вопрос по касанию человек ждёт, а вопрос «когда получится» — нет. Журнал страницы получает строку только тогда,
+ * когда микрофон закрыт насовсем: тогда об этом надо сказать словами, а не молчанием.
+ */
 function micWarm() {
   if (micWarmed || !state.ready) return;
   micWarmed = true;
-  micAsk().then((ok) => { if (!ok && voiceAble() && canCall && !state.demo) note("mic", "closed", "Разрешение на микрофон не дано: голос в комнате не запишется, словами — можно."); });
+  if (!voiceAble() || state.demo || !canCall) return;
+  micState().then((known) => {
+    if (known === "denied") {
+      micAllowed = false;
+      note("mic", "closed", "Разрешение на микрофон не дано: голос в комнате не запишется, словами — можно.");
+    } else if (known === "granted") micAllowed = true;
+  });
 }
 let micWarmed = false;
 
@@ -1280,46 +1342,48 @@ async function speakIt() {
     paint();
     return;
   }
+  // Ответ телефона уже известен и он — отказ: второго вопроса не будет, и ждать нечего (0.74.0).
   if (micAllowed === false) {
     state = { ...state, tone: "warn", said: "Микрофон комнате не разрешён. Разрешите его в настройках Telegram — «Микрофон» — и нажмите кнопку ещё раз." };
     paint();
     return;
   }
   const mime = VOICE_TYPES.find(kind => !kind || (window.MediaRecorder.isTypeSupported?.(kind) ?? false)) ?? "";
-  state = { ...state, tone: "", said: "Включаю микрофон…" };
+  // Дорожку держим открытой, пока комната на экране (0.74.0): нажатие и вопрос «Разрешить» — одно касание, а не два
+  // `getUserMedia` подряд. Второй вызов на телефоне владельца отдавал дорожку без звука — отсюда «микрофон молчит».
+  // Дорожки ещё нет — единственный разговор с телефоном идёт сейчас, и тогда о нём и сказать.
+  const fresh = !micStream;
+  state = { ...state, tone: "", said: fresh ? "Включаю микрофон… В телефоне может появиться вопрос о разрешении — ответьте «Разрешить»." : "Включаю микрофон…" };
   paint();
   let stream = null;
-  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (error) {
-    // Разрешение уже дано, а микрофон всё равно не открылся — это не «закрыто», а «занято»: так выглядит телефон,
-    // у которого микрофон держит другой звонок или другая программа. Сказать это надо по-разному.
+  try { stream = await micTrack(); } catch (error) {
+    // Микрофон не открылся: разрешение не дали — «закрыто»; дали, но занят — «занято». Советы разные.
     const denied = String(error?.name ?? "") === "NotAllowedError" || String(error?.name ?? "") === "SecurityError";
+    if (denied) micAllowed = false;
     state = { ...state, tone: "warn", said: denied
       ? "Микрофон закрыт: разрешите комнате слушать — и нажмите кнопку ещё раз."
       : "Микрофон не открылся: его занимает другая программа или звонок. Закройте её — и нажмите кнопку ещё раз." };
     paint();
     return;
   }
-  // Микрофон включился — теперь видно, даёт ли он звук вовсе.
+  // Микрофон включился — и сразу пишет (0.74.0). Прежде запись начиналась только после проверки «даёт ли он звук»
+  // (полсекунды прогрева и до двух с половиной секунд ожидания). Вышло хуже, чем без проверки:
+  // человек говорил «да» сразу после нажатия, проверка слышала тишину первых сотых секунды, объявляла «микрофон
+  // молчит» — и слово терялось, а записи не было вовсе. Теперь пишем сразу, а «молчит он или человек» решаем в
+  // конце: пустой файл да ещё и ноль громкости — «микрофон молчит», пустой файл при живом звуке — «вышло пусто».
   voiceLevel = voiceWatch(stream);
-  const first = await voicePeak(voiceLevel, VOICE_WARM_MS);
-  // Ноль на работающем контексте — это не «человек молчал», а «микрофон не дал ни одного отсчёта»: закрыт, занят
-  // или выбран не тот вход. Такую запись не отправляем: сердце всё равно ответит «не расслышала».
-  if (first !== null && first < 0.0005) {
-    stream.getTracks().forEach(track => track.stop());
-    voiceLevel?.audio?.close?.(); voiceLevel = null;
-    state = { ...state, tone: "warn", said: "Микрофон молчит: звука от него нет совсем. Проверьте, что он не занят и разрешён, — и нажмите ещё раз." };
-    paint();
-    return;
-  }
+  voiceCollected = voiceCollect(voiceLevel);
   recorded = [];
-  try { recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : {}); } catch { stream.getTracks().forEach(track => track.stop()); recorder = null; }
+  try { recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : {}); } catch { recorder = null; }
   if (!recorder) {
-    stream.getTracks().forEach(track => track.stop());
+    voiceStop(voiceCollected); voiceCollected = null;
     voiceLevel?.audio?.close?.(); voiceLevel = null;
+    micLet();
     state = { ...state, tone: "warn", said: "Этот телефон не умеет записывать голос для комнаты. Скажите словами." };
     paint();
     return;
   }
+  clearTimeout(micIdle); micIdle = 0;
   const stop = () => { if (recorder && recorder.state === "recording") recorder.stop(); };
   recorder.addEventListener("dataavailable", (event) => { if (event.data && event.data.size) recorded.push(event.data); });
   recorder.addEventListener("error", () => {
@@ -1329,8 +1393,14 @@ async function speakIt() {
   });
   recorder.addEventListener("stop", async () => {
     clearTimeout(recordTimer);
-    stream.getTracks().forEach(track => track.stop());
+    // Микрофон остаётся открытым, пока комната на экране (0.74.0): так второе нажатие не просит телефон заново и
+    // не ловит «занято». Минута без записи — отпускаем, чтобы индикатор не горел зря (`micIdle`); свернули страницу —
+    // отпускаем сразу (`micLet` в `rest`).
+    // Пик за всю запись, а не за её последний миг (0.74.0): «да» сразу после нажатия и молчание дальше — это звук был.
+    const peak = voiceStop(voiceCollected);
+    voiceCollected = null;
     voiceLevel?.audio?.close?.(); voiceLevel = null;
+    micLater(60_000);
     const seconds = Math.max(1, Math.min(VOICE_SECONDS, Math.round((Date.now() - recordStart) / 1000)));
     const type = recorded[0]?.type || recorder?.mimeType || mime || "audio/webm";
     // Хвост записи (0.73.0). `MediaRecorder` отдаёт последний кусок асинхронно — уже после события `stop`. Прежняя
@@ -1345,7 +1415,10 @@ async function speakIt() {
     // весит около двухсот байт: человек, сказавший «да» (полсекунды), получал ровно эту границу и слышал «ничего не
     // записалось», хотя запись была. Сто пятьдесят байт — это уже меньше одного заголовка, то есть честная пустота.
     if (clip.size < 150) {
-      state = { ...state, tone: "warn", said: "Ничего не записалось: вышло пусто. Нажмите микрофон и скажите ещё раз — говорить можно сразу, полсекунды подождёт." };
+      // Запись пуста — но почему: телефон не дал ни одного отсчёта или человек молчал? Это разные советы (0.74.0).
+      state = { ...state, tone: "warn", said: peak === 0
+        ? "Микрофон молчит: звука от него нет совсем. Проверьте, что он не занят и разрешён, — и нажмите ещё раз."
+        : "Ничего не записалось: вышло пусто. Нажмите микрофон и скажите ещё раз — говорить можно сразу." };
       paint();
       return;
     }
@@ -1763,8 +1836,111 @@ $("sceneChoice").addEventListener("click", (event) => {
 $("retry").addEventListener("click", () => { const redo = again; again = null; if (redo && state.ready) { sameId = { id: redo.id, op: redo.op }; redo.run(); } else enter(); });
 // Журнал ошибок — по нажатию на строку «страница N».
 const showOops = () => { const box = $("oops"); if (!box) return; box.hidden = !box.hidden; $("foot").setAttribute("aria-expanded", String(!box.hidden)); paintOops(); };
-$("foot").addEventListener("click", showOops);
+// Меню проверки (0.74.0) — долгим нажатием на ту же строку и только хозяину. Владелец проверяет комнату с телефона и
+// в чат разработки не заходит: ему нужно видеть сборку и состояние микрофона там, где он стоит, и уметь перечитать
+// комнату, не закрывая её. Гостю меню не показывается обводкой, а открыть его нельзя: `state.owner`.
+const devShown = () => Boolean(state.owner) && !state.demo;
+const devOpen = () => {
+  if (!devShown()) return;
+  const box = $("dev");
+  if (!box) return;
+  box.hidden = false;
+  $("devSay").hidden = true;
+  paintDev();
+  // Мягко подкрутить к меню: без движения — тем, кто просил его не показывать.
+  const calm = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches === true;
+  box.scrollIntoView?.({ block: "nearest", behavior: calm ? "auto" : "smooth" });
+};
+const devSay = (words) => { const line = $("devSay"); if (!line) return; line.hidden = !words; line.textContent = words; };
+/** Что видно в меню: сборка, страница, состояние связи, микрофона и звука — словами, а не кодами. */
+function paintDev() {
+  const box = $("devFacts");
+  if (!box) return;
+  const mic = micAllowed === true ? `разрешён, дорожка ${micStream ? "открыта" : "закрыта"}` : micAllowed === false ? "запрещён телефоном или Telegram" : "ещё не спрашивали";
+  box.textContent = [
+    `страница ${PAGE} · сердце ${state.build || "не назвало"}`,
+    `связь: ${state.down ? "нет — комната как была" : state.demo ? "витрина, без сердца" : "есть"}`,
+    `микрофон: ${voiceAble() && canCall ? mic : "телефон не умеет запись"}`,
+    `звук: ${soundOn ? "включён" : "выключен"}${typeof sound?.state === "function" ? ` (${sound.state()})` : ""}`,
+    `картинка Аи: ${tardy ? "ещё в пути, рисуется кодом" : "на месте"}`,
+    `журнал: ${oops.length ? `${oops.length} ${plural(oops.length, "запись", "записи", "записей")}` : "пуст"}`,
+  ].join("\n");
+}
+let footHold = 0, footLong = false;
+const footDown = () => {
+  if (!devShown()) return;
+  footLong = false;
+  clearTimeout(footHold);
+  footHold = setTimeout(() => { footLong = true; devOpen(); buzz("light"); }, 600);
+};
+const footUp = () => clearTimeout(footHold);
+$("foot").addEventListener("pointerdown", footDown);
+$("foot").addEventListener("pointerup", footUp);
+$("foot").addEventListener("pointercancel", footUp);
+$("foot").addEventListener("pointerleave", footUp);
+$("foot").addEventListener("click", (event) => {
+  // Долгое нажатие уже открыло меню проверки — обычному нажатию здесь делать нечего.
+  if (footLong) { footLong = false; event.preventDefault(); return; }
+  showOops();
+});
 $("foot").addEventListener("keydown", (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); showOops(); } });
+// Кнопки меню проверки: всё — на месте, с телефона, без чата разработки.
+$("devClose")?.addEventListener("click", () => { const box = $("dev"); if (box) box.hidden = true; });
+$("devLook")?.addEventListener("click", () => {
+  if (!state.ready && !state.demo) { devSay("Комната ещё не открылась."); return; }
+  devSay("");
+  if (state.demo) { state = applyLook(state, demoTick()); paint(); devSay("Перечитала комнату по своим часам (витрина)."); return; }
+  lookedAt = 0;
+  tick();
+  devSay("Перечитала комнату у сердца — что изменилось, видно в её словах и на рисунке.");
+});
+$("devMic")?.addEventListener("click", async () => {
+  if (!voiceAble()) { devSay("Этот телефон не умеет записывать голос."); return; }
+  if (!canCall) { devSay("Голос в комнате работает только внутри Telegram — здесь микрофон не нужен."); return; }
+  devSay("Спрашиваю микрофон у телефона…");
+  try {
+    const stream = await micTrack();
+    const track = stream.getAudioTracks()[0];
+    const level = voiceWatch(stream);
+    await sleep(600);
+    const peak = voicePeakNow(level);
+    level?.audio?.close?.();
+    micLater(60_000);
+    devSay([`дорожка: ${track?.readyState ?? "нет"}${track?.label ? ` (${logic.scrub(track.label, 60)})` : ""}`,
+      `громкость: ${peak == null ? "не измерить" : peak === 0 ? "ноль — звука нет" : `есть, ${Math.round(peak * 1000) / 1000}`}`,
+      peak === 0 ? "Скажите что-нибудь и нажмите ещё раз — если и тогда ноль, микрофон держит другая программа." : "Микрофон даёт звук."].join("\n"));
+  } catch (error) {
+    micAllowed = String(error?.name ?? "") === "NotAllowedError" ? false : micAllowed;
+    devSay(`Микрофон не открылся: ${logic.scrub(String(error?.name || error?.message || "неизвестно"), 80)}. Разрешение — настройки Telegram, «Микрофон»; занят — закройте звонок или другую программу.`);
+  }
+  paintDev();
+});
+$("devSound")?.addEventListener("click", async () => {
+  devSay("Проверяю звук…");
+  if (soundOn) { sound.play?.("pat"); devSay("Звук идёт: играю касание. Тише или громче — скажите мне в чат."); return; }
+  const ok = await startSound();
+  keepSound(ok);
+  if (ok) { retune(); sound.play?.("pat"); devSay("Звук включился — слышно её комнату и касание."); }
+  else devSay("Звук не включился: этот телефон не дал комнате звучать (или звук телефона выключен).");
+  paintDev();
+});
+/** Скопировать текст: буфер обмена есть не везде — тогда остаётся выделить глазами. */
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch { /* старый WebView: ниже запасной путь */ }
+  try {
+    const pad = document.createElement("textarea");
+    pad.value = text; pad.setAttribute("readonly", ""); pad.style.position = "fixed"; pad.style.opacity = "0";
+    document.body.appendChild(pad); pad.select();
+    const done = document.execCommand?.("copy") === true;
+    pad.remove();
+    return done;
+  } catch { return false; }
+}
+$("devCopy")?.addEventListener("click", async () => {
+  const text = [$("devFacts")?.textContent ?? "", "", ...oops.map(item => `${stamp(item.at)} · ${item.where} · ${item.code}${item.n > 1 ? ` ×${item.n}` : ""} · ${item.text}`)].join("\n");
+  const done = await copyText(text).catch(() => false);
+  devSay(done ? "Журнал и состояние — в буфере обмена: вставьте в чат разработки." : `Скопировать не вышло — вот всё, что есть:\n${text}`);
+});
 $("quiet")?.addEventListener("click", () => sit());
 $("album")?.addEventListener("click", () => album());
 $("storyNext")?.addEventListener("click", () => tell());
@@ -1801,6 +1977,8 @@ function rest() {
   clearInterval(quietTimer);
   // Запись голосом свёрнутой страницы не переживает: микрофон закрывается, запись не уходит (0.72.16).
   if (recorder && recorder.state === "recording") recorder.stop();
+  // И сама дорожка отпускается (0.74.0): страница свёрнута, слушать нечего, а открытый микрофон — значок и расход.
+  micLet();
   document.documentElement.classList.add("resting");
   try { sound?.off(); } catch { /* звук не важнее комнаты */ }
 }

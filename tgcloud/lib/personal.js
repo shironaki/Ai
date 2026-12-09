@@ -12,6 +12,8 @@
 
 export const STYLE_KEY = userId => `heart:style:${userId}`;
 export const FIRST_KEY = userId => `heart:first:${userId}`;
+/** Когда человек писал в последний раз — след, по которому восстанавливается пропавший первый день. */
+export const LAST_KEY_OF = userId => `heart:last:${userId}`;
 
 export const LENGTHS = Object.freeze(["кратко", "обычно", "подробно"]);
 
@@ -60,13 +62,24 @@ export function introRequest(text) {
 const WHO_AM_I = /^(?:(?:а|ну|и|аи)[,\s]+)*(?:как\s+меня\s+зовут|как\s+мо[её]\s+имя|какое\s+у\s+меня\s+имя|(?:ты\s+)?(?:помнишь|знаешь|запомнила|не\s+забыла),?\s+как\s+меня\s+зовут|(?:ты\s+)?(?:помнишь|знаешь|запомнила)\s+мо[её]\s+имя|как\s+ты\s+меня\s+(?:называешь|зов[её]шь)|как\s+ты\s+ко\s+мне\s+обращаешься|кто\s+я(?:\s+так(?:ой|ая))?|(?:ты\s+)?знаешь,?\s+кто\s+я(?:\s+так(?:ой|ая))?|назови\s+мо[её]\s+имя|скажи\s+мо[её]\s+имя)$/iu;
 const BY_NAME = /^(?:(?:пожалуйста|ну|аи)[,\s]+)*(?:(?:зови|называй)(?:те)?\s+меня\s+(?:просто\s+)?по\s+имени|обращай(?:ся|тесь)\s+(?:ко\s+мне\s+)?(?:просто\s+)?по\s+имени)$/iu;
 /**
- * «Как меня зовут?», «ты знаешь, кто я?» → "who"; «зови меня по имени» → "by"; иначе null.
- * Ответ — из того, что человек сам о себе сказал: имя-обращение. Модель его могла и выдумать.
+ * «Где я живу?», «ты знаешь, где я живу?», «какой у меня город?» — о доме, а не о ней (0.74.0).
+ *
+ * 07.12.2026 владелец написал «где я живу» — и это ушло модели: она ответила «не обладаю сведениями о вашем месте
+ * жительства», хотя город знала и держала в настройках (`settings.city`) с самого первого «я живу в …». Спрашивать
+ * надо не модель: ответ у неё уже есть. См. `cityQuestion`.
+ */
+const WHERE_I_LIVE = /^(?:(?:а|ну|и|аи)[,\s]+)*(?:а\s+)?(?:где\s+(?:же\s+)?я\s+(?:живу|обитаю|нахожусь|прописан[а]?)|(?:ты\s+)?(?:знаешь|помнишь|запомнила|не\s+забыла),?\s+где\s+я\s+живу|в\s+каком\s+(?:я\s+)?городе\s+я\s+(?:живу|обитаю)|какой\s+(?:у\s+меня\s+)?город|(?:ты\s+)?(?:знаешь|помнишь),?\s+(?:в\s+каком\s+я\s+городе|какой\s+у\s+меня\s+город))(?:\s+(?:сейчас|вообще|живёшь|живешь))*$/iu;
+/**
+ * «Как меня зовут?», «ты знаешь, кто я?» → "who"; «зови меня по имени» → "by";
+ * «где я живу?» → "where"; иначе null.
+ * Ответ — из того, что человек сам о себе сказал: имя-обращение и город. Модель их могла и выдумать.
  */
 export function nameQuestion(text) {
   const line = String(text ?? "").trim().toLowerCase().replace(/\s+/gu, " ").replace(/[.!?…)]+$/u, "");
   if (!line || line.length > 60) return null;
-  return WHO_AM_I.test(line) ? "who" : BY_NAME.test(line) ? "by" : null;
+  if (WHO_AM_I.test(line)) return "who";
+  if (BY_NAME.test(line)) return "by";
+  return WHERE_I_LIVE.test(line) ? "where" : null;
 }
 
 /** Она спрашивает имя: «как вас зовут?», «как к вам обращаться?», «скажите „меня зовут …“». */
@@ -190,13 +203,42 @@ export function createPersonal({ store, now = () => Date.now(), dayOf = (at) => 
     return { ok: done.every(Boolean) };
   }
 
-  /** Сколько дней человек знаком с Аи. Первый день запоминается один раз. */
+  /**
+   * Сколько дней человек знаком с Аи. Первый день запоминается один раз.
+   *
+   * 0.74.0, владелец: «новые вещи не появляются больше недели». Часть вины была здесь: `store.get` отдаёт `null` и
+   * тогда, когда записи нет, и тогда, когда база не ответила, — а день знакомства молча начинался заново, и вся
+   * лестница вещей (а с нею годовщины и «сколько мы знакомы») откатывалась на нулевой день. Теперь так:
+   *   • запись читается с проверкой (`getChecked`): «база молчит» — это не «человека впервые вижу», и отвечаем тем,
+   *     что есть, ничего не перезаписывая;
+   *   • пропал ключ — первый день восстанавливается по следам, которые пишутся каждый разговор и не удаляются:
+   *     последняя реплика (`heart:last`) и альбом (`heart:album`). Раньше этих следов нет — тогда уж сегодня;
+   *   • найденный день кладётся тем же `setIfAbsent`: две одновременные записи не затирают друг друга.
+   */
   async function daysWith(userId) {
-    let first = await store.get(FIRST_KEY(userId));
+    const known = async (key) => {
+      if (typeof store.getChecked === "function") {
+        const got = await store.getChecked(key).catch(() => ({ ok: false }));
+        if (!got?.ok) return { ok: false, value: null };
+        return { ok: true, value: got.value };
+      }
+      const value = await store.get(key).catch(() => null);
+      return { ok: true, value };
+    };
+    const read = await known(FIRST_KEY(userId));
+    let first = read.value;
+    // База не ответила: день не выдумываем и не переписываем — сколько знаем, столько и говорим.
+    if (!read.ok) return { days: 0, at: NaN, unsure: true };
     if (!Number.isFinite(first?.at)) {
-      const started = { at: now() };
-      await store.setIfAbsent(FIRST_KEY(userId), started);
-      first = (await store.get(FIRST_KEY(userId))) ?? started;
+      // Пропал ключ: первый день по следам — самая ранняя дата, которую она о нём помнит.
+      const [last, album] = await Promise.all([known(LAST_KEY(userId)), known(`heart:album:${userId}`)]);
+      // Альбом пишет время каждой картинки: самая ранняя — след первого разговора, если он был.
+      const drawn = Array.isArray(album?.value?.items) ? album.value.items.map(item => Number(item?.at)).filter(value => Number.isFinite(value) && value <= now()) : [];
+      const marks = [last?.ok ? Number(last.value?.at) : NaN, drawn.length ? Math.min(...drawn) : NaN].filter(value => Number.isFinite(value) && value > 0 && value <= now());
+      const started = { at: marks.length ? Math.min(...marks) : now() };
+      await store.setIfAbsent(FIRST_KEY(userId), started).catch(() => false);
+      const again = await known(FIRST_KEY(userId));
+      first = Number.isFinite(again?.value?.at) ? again.value : started;
     }
     const days = Math.floor((now() - first.at) / 86_400_000);
     return { days: Number.isFinite(days) && days > 0 ? days : 0, at: first.at };

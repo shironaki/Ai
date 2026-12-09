@@ -155,6 +155,10 @@ test("0.73.0, «что за VK_TICK=0?»: бот ВК сам объясняет,
   // Ноль в периоде — то же выключение, и он тоже объясняется.
   assert.match(vkNotes({ env: { VK_TICK_EVERY: "0" } }).join("\n"), /часы не бьют — VK_TICK_EVERY=0/u);
   assert.match(vkNotes({ env: { VK_SYNC: "0" }, have: new Set(["VK_SYNC"]) }).join("\n"), /новую сборку не беру сам — VK_SYNC=0, и это в файле телефона/u);
+  // Явная единица — тоже объясняется: образец файла ключей пишет `VK_TICK=1`, и это не загадка (0.74.0).
+  const ones = vkNotes({ env: { VK_TICK: "1", VK_SYNC: "1" }, have: new Set(["VK_TICK", "VK_SYNC"]) }).join("\n");
+  assert.match(ones, /часы бьют раз в 60 с — VK_TICK=1, и это в файле телефона/u);
+  assert.match(ones, /новую сборку беру сам — VK_SYNC=1, и это в файле телефона/u);
   // Свой период — своим числом.
   assert.match(vkNotes({ env: { VK_TICK_EVERY: "120", VK_SYNC_EVERY: "30" } }).join("\n"), /раз в 120 с[\s\S]*раз в 30 с/u);
   // Разбор файла — только имена, без значений: ключи не печатаются.
