@@ -1,15 +1,15 @@
 import { CONFIG } from "./config.js";
-import { AI_API_KEY, OWNER_TG_ID as OWNER_FROM_SECRET, AI_EXTRA_KEYS } from "./secrets.js";
+import { AI_API_KEY, OWNER_TG_ID as OWNER_FROM_SECRET, AI_EXTRA_KEYS, HANDOFF_KEY } from "./secrets.js";
 import { createAiService, DEFAULT_AI_BASE_URL, describeProviderFailure } from "./ai-service.js";
 import { buildCharacterProfile, promptTier } from "./ai-character.js";
 import { createDialoguePolicy, stageOf, STAGES } from "./dialogue-policy.js";
 import { createHeartStore } from "./store.js";
 import { createAbilities, matchPhrase, BUS_PREFIX } from "./abilities.js";
-import { createDoor } from "./bridge.js";
+import { createDoor, sealHandoff, openHandoff, handoffKey } from "./bridge.js";
 import { createEvents } from "./events.js";
 import { describeSister, missingAbilityText, plural } from "./sibling.js";
 import { createNotices } from "./notices.js";
-import { createPersonal, addressRequest, introRequest, addressDrop, lengthRequest, formRequest, nameReply, nameQuestion, ASKS_NAME, createPerson, genderSaid, genderFixed, genderQuestion, genderWord, GENDER_OFF, platformSaid, vkIdSaid, linkPerson, readLink as readLinkOf } from "./personal.js";
+import { createPersonal, addressRequest, introRequest, addressDrop, lengthRequest, formRequest, nameReply, nameQuestion, ASKS_NAME, createPerson, genderSaid, genderFixed, genderQuestion, genderWord, GENDER_OFF, platformSaid, vkIdSaid, linkPerson, readLink as readLinkOf, handoffAsk, handoffIn, handoffCard, takeHandoff } from "./personal.js";
 import { createMemory } from "./memory.js";
 import { parseIntent, normalize, ABILITY_OF, INTENTS } from "./intents.js";
 import { parseSkillAsk, findSkill, shown as skillShown, skillsList, skillText } from "./skills.js";
@@ -141,10 +141,11 @@ export function rightsFrames(facts = null) {
  * С 0.21.0 сердце говорит о новой сборке само — первым же сообщением; с 0.22.0
  * — сразу после публикации, не дожидаясь, пока ей кто-нибудь напишет.
  */
-export const BUILD = "0.74.0";
+export const BUILD = "0.75.0";
 
 /** Что изменилось в этой сборке — словами для владельца, не списком коммитов. */
 export const RELEASE_NOTES = Object.freeze([
+  "0.75.0 — переход между ВК и Telegram: вы остаётесь одним человеком, и я помню вас на обоих входах. Скажите «дай паспорт» («перейду в ВК») — соберу строку AI-HANDOFF1 с тем, что вы о себе рассказывали: имя, город, пол, обращение, первый день и заметки. Перенесите её сами: скопируйте в разговор на другой площадке или нажмите «Поделиться»; там скажите «прими паспорт» — приму и назову, что взяла, своё сказанное уже там не затру. Чужой, поддельный и старый паспорт не откроется, живёт он неделю. Переписку и шутки между площадками не переношу: у каждой свой разговор",
   "0.74.0 — про микрофон в комнате теперь понятно: я спрашиваю разрешение один раз и тем же касанием записываю — раньше телефон спрашивал дважды, и вторая дорожка молчала, а я говорила «микрофон молчит» сразу после «Разрешить». Запись начинается сразу, без паузы, — первое слово больше не теряется. Вибрация стала тише: касание, а не удар. Новые вещи в комнате приходят чаще — на 3, 7, 12, 18, 25-й день знакомства, а не раз в две недели; и если запись о первом дне терялась, я считаю дни по следам, а не начинаю знакомство заново. На «где я живу» отвечаю городом, который вы мне назвали, — раньше отдавала вопрос модели. Внизу комнаты у вас, хозяин, появилось меню проверки — нажмите и держите строку «страница N»: там сборка, микрофон, звук и журнал. И латинскую фразу теперь можно выучить без кавычек и двоеточия: «на kandey sen отвечай привет» — запоминаю сразу",
   "0.73.0 — письмо 91 по частям: в комнате голос стал кнопкой-микрофоном, которая не спрашивает разрешение каждый раз и слышит сказанное прямо сейчас; Байт залез в коробку; ВК сам берёт новую сборку и не просит перезапуска; в ВК и в Telegram вы у меня один человек, а не два, — стоит сказать «это я из ВК»; о сестре в знакомстве и отказах больше ни слова: там, где считала нужным сказать «работаю одна», я говорю, что умею сама. И пол: если вы его назвали — обращаюсь как надо, а не спрашиваю об этом отдельной анкетой",
   "0.72.19 — теперь я моргаю во всех нарядах: веки там же, где в куртке, свитере и пижаме, — в худи и у «на ковре»; лицо у меня во всех нарядах одно, я это проверила глазами на снимках. И в ВК приходит будильник: напоминание настигает меня по часам, даже если вы молчите, — раньше я просыпалась только от сообщения. Слов стало больше: в комнате у меня появились новые занятия и настроения — и под каждое своя картинка, а не первая попавшаяся",
@@ -1053,6 +1054,115 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
       length: settings.length ?? "обычно",
       formal,
     }));
+  }
+
+  /* ── Переход между площадками (0.75.0) ─────────────────────────────────────────────────────────────────────
+   * Владелец: «делаем переход между ВК и ТГ, и при таком переходе Аи сможет запомнить человека». 0.73.0 помнила
+   * слово («это я из ВК»), но не переносила ничего: имя, город и заметки оставались на той стороне.
+   *
+   * Как устроено, с двух сторон:
+   *
+   *   • Первая площадка собирает **паспорт** — шифрованную строку (`sealHandoff` в `bridge.js`) с тем, что человек
+   *     сам о себе сказал. Ключ у обоих входов один: `HANDOFF_KEY` в файле телефона. Паспорт несёт сам человек:
+   *     «Скопировать» в Telegram или личное сообщение в ВК — способ, который у него уже есть.
+   *   • Вторая площадка принимает паспорт и **привязывает** его: имя, город, пол, «ты/вы», длина ответов, первый
+   *     день знакомства и заметки. Переписка и отношения остаются дома — их не переносят, чтобы не выдумывать
+   *     общий разговор.
+   *   • Кода и второго бота нет намеренно. Код из ВК в Telegram не перейдёт: базы у площадок разные, и Telegram-сердце
+   *     не узнает код, выданный ВК, — пообещать это значило бы обмануть. Переносит сам человек, тем, что у него уже
+   *     есть: «Скопировать» и вставить, или «Поделиться» в Telegram и выбрать диалог с Аи в ВК.
+   *
+   * Отказы — словами, без загадок: нет ключа перехода, паспорт чужой, просрочен, ключи у площадок разные. Ни в
+   * одном отказе нет ни кусочка памяти.
+   */
+  // Ключ перехода: сначала настройки (телефон, файл телефона), потом секрет платформы — облако Telegram не видит
+  // файла телефона, и его экземпляр берёт ключ из GitHub-секрета HANDOFF_KEY.
+  const HANDOFF = handoffKey(config.HANDOFF_KEY ?? "") || handoffKey(HANDOFF_KEY);
+  /** Когда паспорт уже собран в этот разговор: чтобы не печатать его повторно на каждое «дай». */
+  const HANDOFF_SAID_KEY = (id) => `heart:handoff:seen:${id}`;
+  /** Собрать паспорт и вернуть строку или причину словами. Один и тот же сборщик у всех сторон перехода. */
+  async function makeSealed(userId) {
+    if (!HANDOFF) return { ok: false, text: "Ключа перехода у меня нет — паспорт не собрать. Скажите тому, кто ведёт бота: строка HANDOFF_KEY в файле телефона." };
+    const settings = (await personal.settings(userId).catch(() => null)) ?? {};
+    const [first, sex, facts] = await Promise.all([
+      personal.daysWith(userId).catch(() => null),
+      person.read(userId).catch(() => null),
+      memory.list(userId, { inGroup: false }).catch(() => []),
+    ]);
+    const card = { v: 1, ...handoffCard({ settings, gender: sex?.gender ?? "", facts, at: first?.unsure ? 0 : first?.at ?? 0 }) };
+    const sealed = await sealHandoff(HANDOFF, card, now).catch(() => ({ ok: false, code: "crypto_unavailable" }));
+    if (!sealed.ok) {
+      return { ok: false, text: sealed.code === "too_big"
+        ? "Паспорт вышел слишком большим — слишком много заметок. Часть можно отпустить («забудь 2») и попробовать снова."
+        : "Паспорт не собрался: телефон не дал шифровать. Скажите хозяину — это видно в журнале." };
+    }
+    return { ok: true, line: sealed.line };
+  }
+
+  /** Собрать паспорт и отдать строкой — с тем, что с ней делать, словами той стороны, где человек сейчас. */
+  async function makePassport(turn) {
+    if (!store.available) return say(turn, "Память сейчас недоступна — паспорт собрать не из чего. Загляните чуть позже.");
+    const sealed = await makeSealed(turn.actorId);
+    if (!sealed.ok) return say(turn, sealed.text);
+    const to = IN_VK ? "в Telegram" : "в ВК";
+    const sent = await say(turn, [
+      `Паспорт для перехода ${to} — держите:`,
+      "",
+      sealed.line,
+      "",
+      "Скопируйте строку целиком и вставьте её в наш разговор там — или нажмите «Поделиться», выберите меня в списке и отправьте.",
+      "Остальным паспорт не нужен: в нём то, что я о вас знаю. Живёт он неделю.",
+    ].join("\n"), { extra: { disable_web_page_preview: true } });
+    if (sent?.ok) await store.set(HANDOFF_SAID_KEY(turn.actorId), { at: now() }).catch(() => false);
+    return sent;
+  }
+
+  /**
+   * Принять паспорт из разговора: расшифровать, привязать к этому человеку и сказать, что из него взято. Паспорт —
+   * не команда, а его строка: принимается любым сообщением, где она есть, но только в личке — в группе её увидят все,
+   * и чужой паспорт там читать нельзя.
+   */
+  async function takePassport(turn, line) {
+    if (turn.dry) return say(turn, "Разобрала бы это как паспорт перехода — репетиция, ничего не записываю.");
+    if (!turn.isPrivate) return say(turn, "Паспорт разбираю только в личке: в нём то, что о вас знаю.");
+    if (!HANDOFF) return say(turn, "Ключа перехода у меня нет — паспорт не открыть. Скажите тому, кто ведёт бота: строка HANDOFF_KEY в файле телефона.");
+    const opened = await openHandoff(HANDOFF, line, now).catch(() => ({ ok: false, code: "crypto_unavailable" }));
+    if (!opened.ok) {
+      return say(turn, opened.code === "expired"
+        ? "Этот паспорт просрочен: их выдают на неделю. Скажите «дай паспорт» на той стороне — соберу новый."
+        : opened.code === "no_key" || opened.code === "crypto_unavailable"
+          ? "Паспорт не открылся: у меня нет ключа перехода или телефон не дал расшифровать."
+          : "Этот паспорт не от меня или повреждён: подпись не сошлась. Возьмите новый — «дай паспорт» на той стороне.");
+    }
+    const take = await takeHandoff({
+      store, userId: turn.actorId, take: opened, personal, person,
+      addFact: (fact) => memory.add(turn.actorId, fact, { inGroup: false }),
+      now,
+    }).catch(() => ({ ok: false, code: "storage_unavailable" }));
+    if (!take.ok) return say(turn, "Паспорт открылся, а записать не вышло: память сейчас не отвечает. Скажите ещё раз через минуту.");
+    // Слово о связи — то же, что у 0.73.0: один человек, два входа, и спросят об этом один раз.
+    await linkPerson(store, turn.actorId, { platform: IN_VK ? "tg" : "vk" }).catch(() => ({ ok: false }));
+    const card = opened.card;
+    const got = [];
+    if (card.name) got.push(`как ${you(turn, "вас", "тебя")} звать — «${card.name}»`);
+    if (card.city) got.push(`город — ${card.city}`);
+    if (take.facts) got.push(`заметок — ${take.facts}`);
+    if (take.gender) got.push(`пол — ${genderWord(take.gender, { formal: turn.manner?.formal !== false })}`);
+    const lines = [
+      got.length
+        ? `Паспорт принят. Помню: ${got.join("; ")}.`
+        : "Паспорт принят: нового в нём для меня нет — всё это я и так знаю.",
+      Number.isFinite(Number(card.first)) ? "Знакомы мы с того же дня, что и на той стороне, — счетов не сбрасываю." : "",
+      "Дальше всё общее: что скажете здесь, помню и здесь. Переписку между площадками не переношу — только то, что вы сами обо мне сказали.",
+    ].filter(Boolean);
+    pulse.bump("ruled");
+    return say(turn, lines.join("\n"));
+  }
+
+  /** Что человек уже попросил перенести — чтобы второй раз не печатать паспорт в тот же разговор. */
+  async function handoffTold(userId) {
+    const value = await store.get(HANDOFF_SAID_KEY(userId)).catch(() => null);
+    return Boolean(value?.at && now() - Number(value.at) < 10 * 60_000);
   }
 
   /** Незнакомая команда — это не повод идти к модели и выдумывать ответ. */
@@ -7761,6 +7871,25 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
   const selfReports = config.SELF_REPORTS !== false;
   /** Сколько свежих заметок о сборках идёт в «я обновилась»: самопроверка важнее архива (0.72.13). */
   const NOTES_IN_MESSAGE = 6;
+  /**
+   * Заметки важнее идут первыми, когда их больше шести (0.75.0). Граница у Telegram — 3900 знаков на сообщение, и
+   * «я обновилась» уходит одним куском: с шапкой в три с половиной тысячи самопроверка («Комната», «Будильник»)
+   * уезжала во второе сообщение, которого часть проб не видит, а владелец читает как «не проверилось». Поэтому в
+   * заметки идут короткие: полные остаются в docs/JOURNAL.md и в «что нового».
+   */
+  const NOTES_BUDGET = 2200;
+  const shortNotes = (count) => {
+    const picked = [];
+    let size = 0;
+    for (const note of RELEASE_NOTES) {
+      if (picked.length >= count) break;
+      // Первая заметка — всегда: это то, что изменилось в этой сборке. Дальше — пока хватает места.
+      if (picked.length && size + note.length > NOTES_BUDGET) break;
+      picked.push(note);
+      size += note.length;
+    }
+    return picked;
+  };
 
   async function wake(ctx, { announce = true } = {}) {
     // Хранилище — первое, что ломается молча: бот отвечает, но не помнит.
@@ -7808,7 +7937,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
     // Заметки о сборках растут с каждой сборкой, а самопроверка — важнее их: короткий текст доходил одной частью, а
     // с двадцатью двумя заметками шапка занимала 3483 знака из 3900, и «Комната» с «Будильником» уезжали во вторую
     // часть, которую часть проверок не видела. Показываются свежие заметки: старые — в журнале.
-    const fresh = RELEASE_NOTES.slice(0, NOTES_IN_MESSAGE);
+    const fresh = shortNotes(NOTES_IN_MESSAGE);
     const lines = [
       seen.value?.build ? `🤍 Хозяин, я обновилась: ${seen.value.build} → ${BUILD}.` : `🤍 Хозяин, я обновилась: теперь сборка ${BUILD}.`,
       "",
@@ -8406,6 +8535,13 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
        * связь; угадывать по имени Аи не станет. Ответ один на оба входа: «я тебя помню».
        */
       {
+        // Переход между площадками (0.75.0) — раньше «я из ВК»: это и есть его начало. «Дай паспорт» собирает
+        // паспорт, «прими паспорт» — просьба принять строку, которую человек принесёт следующим сообщением.
+        const wanted = handoffAsk(prompt);
+        if (wanted === "take") {
+          return ruled(await say(turn, "Хорошо. Пришлите строку паспорта одним сообщением — я её разберу и ничего не потеряю."));
+        }
+        if (wanted === "make" && !turn.dry) return ruled(await makePassport(turn));
         const platform = platformSaid(prompt), vk = vkIdSaid(prompt);
         if (platform || vk) {
           const saved = await linkPerson(store, actorId, { platform, vk }).catch(() => ({ ok: false }));
@@ -8545,6 +8681,16 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
       if (done.code === "storage_unavailable") return ruled(await say(turn, "Восстановить некуда: хранилище не отвечает."));
       const from = done.at ? ` от ${dayOf(done.at).split("-").reverse().join(".")}` : "";
       return ruled(await say(turn, `${done.ok ? "Восстановила" : "Восстановила не всё"}: записей — ${done.written}${done.failed ? `, не записалось — ${done.failed}` : ""}${done.skipped ? `, пропущено как не относящееся к душе — ${done.skipped}` : ""}. Копия${from}${done.build ? `, сборка ${done.build}` : ""}.`));
+    }
+
+    // Паспорт перехода (0.75.0): человек прислал строку — это не разговор и не модель. Паспорт разбирается
+    // первым: строка длинная и в словарь не годится, а потерять её нельзя.
+    // В группе — молчание: паспорт там увидят все, и пересказывать его чужими словами нельзя.
+    const passportLine = !dry ? handoffIn(prompt) : "";
+    if (passportLine && !turn.isPrivate) return { ignored: true, reason: "handoff_public" };
+    if (passportLine) {
+      const taken = await takePassport(turn, passportLine);
+      if (taken) return ruled(taken);
     }
 
     // Знания: «выучи», «документы», «тетрадь», «чему ты научилась».

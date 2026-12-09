@@ -498,3 +498,100 @@ export function vkIdSaid(text) {
   if (/^(?:из|и|в|на|мне|меня|мой|моя|тут|там)$/u.test(value)) return "";
   return value;
 }
+
+// ── Переход между площадками (0.75.0) ───────────────────────────────────────
+/**
+ * Владелец: «делаем переход между ВК и ТГ, и при таком переходе Аи сможет запомнить человека». 0.73.0 запоминала
+ * **слово** человека («это я из ВК»), но не переносила между входами ничего: у площадок разные базы, и человек
+ * начинал заново — без имени, города и того, что просил помнить.
+ *
+ * Переход — это паспорт (его шифрует и подписывает ключ обоих входов, `bridge.js`): из разговора в Telegram он
+ * несёт имя, город, пол, «ты/вы», длину ответов и заметки, а человек переносит его сам — «скопировать» в Telegram
+ * или личным сообщением в ВК. Второй вход, прочитав паспорт, **привязывает** вещи к своему человеку: не копирует
+ * вслепую, а сначала смотрит, что у него уже есть.
+ *
+ * Слово человека — тоже начало перехода: «дай паспорт», «перейду в ВК» — она соберёт строку и скажет, что с ней
+ * делать. «Перейти в Telegram» с той стороны — просьба принять паспорт, который придёт следующим сообщением.
+ */
+const HANDOFF_ASK = /^(?:(?:а|ну|и|аи)[,\s]+)*(?:дай|выдай|пришли|скинь|покажи|сделай|создай|открой)\s+(?:мне\s+)?(?:паспорт|переход(?:ник)?|пропуск)(?:\s+(?:в|на|для|между)\s+(?:вк|вконтакте|тг|телеграм[а-я]*|telegram|tg)(?:\s+и\s+(?:вк|тг|телеграм[а-я]*))?)?$/iu;
+const HANDOFF_START = /^(?:(?:а|ну|и|аи)[,\s]+)*(?:я\s+)?(?:перехожу|перейду|перебираюсь|переезжаю|ухожу)\s+(?:в\s+)?(?:вк|вконтакте|тг|телеграм[а-я]*|telegram|tg)(?:\s+[а-я]{1,20}){0,2}$/iu;
+const HANDOFF_TAKE = /^(?:(?:а|ну|и|аи)[,\s]+)*(?:прими|принять|забери|возьми|впусти|прочитай|запомни)\s+(?:мой\s+)?(?:паспорт|переход(?:ник)?)?$/iu;
+/**
+ * «Дай паспорт», «перейду в ВК» → `"make"`; «перейди в ВК» с той стороны → `"make"` тоже: паспорт собирается там,
+ * где человек сейчас, и уходит с ним. «Прими паспорт» → `"take"`. Иначе `null`.
+ */
+export function handoffAsk(text) {
+  const line = String(text ?? "").trim().replace(/[.!…]+$/u, "");
+  if (!line || line.length > 80) return null;
+  if (HANDOFF_TAKE.test(line)) return "take";
+  if (HANDOFF_ASK.test(line) || HANDOFF_START.test(line)) return "make";
+  return null;
+}
+/** «Это мой паспорт: AI-HANDOFF1 …», «паспорт: AI-HANDOFF1…» — паспорт пришёл в разговор. */
+const HANDOFF_LINE = /AI-HANDOFF1[ ]+[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/u;
+export function handoffIn(text) {
+  return String(text ?? "").match(HANDOFF_LINE)?.[0] ?? "";
+}
+
+/** Что переносится: только то, что человек сам о себе сказал (и заметки — его же слова). Всё остальное остаётся дома. */
+export function handoffCard({ settings = {}, gender = "", facts = [], at = 0 } = {}) {
+  const name = cleanAddress(settings.address);
+  const card = {
+    v: 1,
+    ...(name ? { name } : {}),
+    ...(String(settings.city ?? "").trim() ? { city: String(settings.city).trim().slice(0, 60) } : {}),
+    ...(String(settings.tz ?? "").trim() ? { tz: String(settings.tz).trim().slice(0, 60) } : {}),
+    ...(gender === GENDERS.f || gender === GENDERS.m ? { gender } : {}),
+    ...(["ты", "вы"].includes(settings.form) ? { form: settings.form } : {}),
+    ...(LENGTHS.includes(settings.length) ? { length: settings.length } : {}),
+    ...(Number.isFinite(Number(at)) && Number(at) > 0 ? { first: Number(at) } : {}),
+    ...(Array.isArray(facts) && facts.length ? { facts: facts.filter(item => typeof item === "string" && item.trim()).map(item => item.slice(0, 200)).slice(0, 40) } : {}),
+  };
+  return card;
+}
+
+/**
+ * Принять карточку и привязать её к человеку этого входа. Ничего не перезаписывает вслепую: имя, город и пол,
+ * которые тут уже есть, остаются (человек мог назвать другие) — в ответе сказано, что взято, а что своё.
+ * `mark` — источник (`how`), по нему видно, откуда факт.
+ */
+export async function takeHandoff({ store, userId, take, personal, person, addFact = null, now = () => Date.now() } = {}) {
+  const card = take?.card && typeof take.card === "object" ? take.card : null;
+  if (!card || !store || !personal) return { ok: false, code: "empty" };
+  const before = await personal.settings(userId).catch(() => ({}));
+  const patch = {};
+  for (const name of ["city", "tz", "form", "length"]) if (String(card[name] ?? "").trim() && !String(before[name] ?? "").trim()) patch[name] = String(card[name]).trim();
+  // Имя — только если своего нет: имя, названное здесь, важнее принесённого.
+  const name = cleanAddress(card.name);
+  if (name && !String(before.address ?? "").trim()) patch.address = name;
+  // Первый день — только раньше своего: переход не должен удлинять знакомство, но и не укорачивать его.
+  const first = Number(card.first);
+  if (Number.isFinite(first) && first > 0 && first <= now()) {
+    const mine = await personal.daysWith(userId).catch(() => null);
+    if (mine?.unsure !== true && (!Number.isFinite(mine?.at) || first < mine.at)) {
+      await store.setIfAbsent(FIRST_KEY(userId), { at: first }).catch(() => false);
+      if (Number.isFinite(mine?.at) && mine.at > first) await store.set(FIRST_KEY(userId), { at: first }).catch(() => false);
+    }
+  }
+  // Заметки: принесённые кладутся рядом со своими, повтор не дублируется. Список заметок даёт сердце
+  // (`takeHandoff({ addFact })`): модуль личного не знает ни памяти, ни её границ.
+  let facts = 0;
+  if (Array.isArray(card.facts) && card.facts.length && typeof addFact === "function") {
+    for (const fact of card.facts) {
+      if (typeof fact !== "string" || !fact.trim()) continue;
+      const added = await addFact(fact).catch(() => null);
+      if (added?.ok && !added.duplicate) facts += 1;
+    }
+  }
+  // Пол — тем же хранилищем, что и сказанное здесь; «тот, кто принёс», остаётся в `how`.
+  let gender = "";
+  if ((card.gender === GENDERS.f || card.gender === GENDERS.m) && person) {
+    const own = await person.read(userId).catch(() => null);
+    if (!own?.known) {
+      const done = await person.set(userId, card.gender, "handoff").catch(() => ({ ok: false }));
+      if (done.ok) gender = card.gender;
+    }
+  }
+  const saved = await personal.save(userId, patch).catch(() => ({ ok: false }));
+  return { ok: saved.ok !== false, code: saved.ok !== false ? "ok" : "storage_unavailable", got: Object.keys(patch), facts, gender };
+}

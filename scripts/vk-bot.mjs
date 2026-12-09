@@ -47,6 +47,9 @@ const PHONE_CONFIG = {
   // Запасные ключи и рисунок — из `~/.heart.env` (`KEY_GIGACHAT`, `KEY_CLOUDFLARE`, `AI_EXTRA_KEYS`): бот публикацию
   // не делает, а `lib/secrets.js` в git пуст, так что эти строки — единственный источник.
   AI_EXTRA_KEYS: spare.keys,
+  // Переход между площадками (0.75.0): паспорт шифруется ключом, общим для обоих входов. Он не «ключ мозга» и не
+  // секрет двери — своя строка HANDOFF_KEY в файле телефона, та же, что у сердца в Telegram.
+  HANDOFF_KEY: String(process.env.HANDOFF_KEY ?? "").trim(),
   SEARCH_KEYS: { tavily: spare.keys.tavily, exa: spare.keys.exa, you: spare.keys.you },
   DRAW_KEY: spare.keys.cloudflare,
 };

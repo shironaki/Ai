@@ -125,6 +125,11 @@ export const CONFIG = Object.freeze({
   // false — дверь пускает только хозяина; true — любого, чей Telegram ID назвал посредник.
   DOOR_GUESTS: false,
 
+  // Переход между площадками (0.75.0): паспорт с тем, что Аи знает о человеке, шифруется ключом, общим для обоих
+  // входов. Ключ здесь не пишется — он живёт в файле телефона (HANDOFF_KEY) и приходит в облако Telegram из
+  // GitHub-секрета на время публикации (lib/secrets.js). Пусто — переход закрыт, и она говорит это словами.
+  HANDOFF_KEY: "",
+
   // What the heart says about itself when asked who it is.
   NAME: "Аи",
 

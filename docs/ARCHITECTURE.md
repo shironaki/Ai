@@ -1121,6 +1121,21 @@ build, side_effects: "none" }` — без чтения и записи.
 в `<defs id="store">` → `settleRoom` → `paint()` с `options.room` → `scene.drawParts` рисует части со ссылками
 `<use href="#r-room-…">`. Вещь с листа — вложенный `<svg viewBox="место на листе">` со ссылкой на лист.
 
+## Что добавила 0.75.0: где что лежит
+
+Переход ВК↔Telegram (сообщение 93): паспорт человека, ключ перехода.
+
+| Что | Где |
+| --- | --- |
+| Шифр и подпись паспорта | `sealHandoff`, `openHandoff`, `handoffKey`, `HANDOFF_TTL_MS` (неделя) в `tgcloud/lib/bridge.js`: PBKDF2 (60 000 шагов) → половина шифрует (AES-GCM), половина подписывает (HMAC-SHA256); строка `AI-HANDOFF1 <подпись>.<шифр>` своим алфавитом `A-Za-z0-9-_` |
+| Что переносится | `handoffCard` в `tgcloud/lib/personal.js`: имя, город и пояс, пол, «ты/вы», длина ответов, первый день, заметки. Переписка, шутки и отношения — нет |
+| Приём и привязка | `takeHandoff` там же: своё не затирается, первый день только раньше здешнего, заметки через `addFact` (даёт сердце), пол через `createPerson`, связка `linkPerson` |
+| Слова перехода | `handoffAsk` (`make`/`take`), `handoffIn` (строка в любом сообщении) в `personal.js`; в `heart.js` — до модели, в личке |
+| Сборка и приём в разговоре | `makeSealed`, `makePassport`, `takePassport` в `heart.js`: «дай паспорт» / «перейди в ВК» → строка; «прими паспорт» или строка сообщением → принята |
+| В группе — молчание | `passportLine && !turn.isPrivate` → `{ ignored: true, reason: "handoff_public" }`: паспорт увидят все, пересказывать нельзя |
+| Ключ у обоих входов | `HANDOFF_KEY` в `tgcloud/lib/config.js` (пусто), `tgcloud/lib/secrets.js` (секрет платформы), `scripts/inject-secrets.mjs` (слот, предупреждение вместо отказа), `scripts/phone.sh` (строка в шаблоне файла телефона), `scripts/vk-bot.mjs` (`HANDOFF_KEY` из окружения) |
+| Тесты | `tests/handoff.test.mjs` (6 тестов), ключ в `tests/fixtures/kit.mjs` (BASE) |
+
 ## Что добавила 0.74.0: где что лежит
 
 Письмо 92: микрофон одной дорожкой, вещи чаще, тише отклик, меню проверки, словарь о доме.
