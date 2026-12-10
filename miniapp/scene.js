@@ -2029,6 +2029,9 @@ export const HER_TURNS = Object.freeze({
   read: ["readc", "r"], "home-read": ["home-readc", "l"],
   // Стоя у подоконника с блокнотом и с метёлкой: сторону художник выбрал сам — влево в обоих нарядах.
   work2: ["work2c", "l"], "home-work2": ["home-work2c", "l"], tidy: ["tidyc", "l"], "home-tidy": ["home-tidyc", "l"],
+  // 0.75.2 (11.12.2026, «повороты головы — делай»): стоя с гирляндой под ёлкой, с ленточкой, зевающая и с кружкой
+  // — вправо; нарядных (157) не трогали.
+  tea2: ["tea2c", "r"], play: ["playc", "r"], tired: ["tiredc", "r"],
 });
 export const turnOf = (name) => (typeof name === "string" && Object.hasOwn(HER_TURNS, name) ? HER_TURNS[name][0] : null);
 const FRAME_NAMES = new Set([...Object.values(HER_FRAMES), ...Object.values(HER_TURNS)].map(([name]) => name));
