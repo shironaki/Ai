@@ -69,6 +69,18 @@ test("ссылки: открываются только обычные сайт�
     "http://[::1]/", "http://intranet/", "http://db.internal/", "http://user:pass@example.org/", "https://example.org:22/", "http://2130706433/", "javascript:alert(1)", "http://0x7f.1/"]) {
     assert.equal(safeUrl(bad), "", bad);
   }
+  // 0.75.1, уязвимость: имя снаружи — адрес внутри. `127.0.0.1.nip.io` открывается на 127.0.0.1, а `2130706433` —
+  // это тот же 127.0.0.1 числом. Просьба «прочитай ссылку» не должна превращаться в запрос внутрь облака.
+  for (const trick of ["http://127.0.0.1.nip.io/", "http://169.254.169.254.nip.io/latest/meta-data", "http://10.0.0.1.xip.io/",
+    "http://127.0.0.1.sslip.io/", "http://foo.127.0.0.1.nip.io/", "http://localtest.me/", "http://lvh.me/", "http://vcap.me/",
+    "http://127.0.0.1.traefik.me/", "http://2130706433.example.com/"]) {
+    assert.equal(safeUrl(trick), "", trick);
+  }
+  // Обычные имена с цифрами — по-прежнему открываются: закрыли ход внутрь, а не всё с цифрой.
+  for (const good of ["https://lenta.ru/news", "https://3dnews.ru/", "https://123.ru/", "https://1920.in/",
+    "https://1.2.3.4.example.com/x", "https://ru.wikipedia.org/wiki/Москва", "https://xn--80ak6aa92e.com/"]) {
+    assert.equal(safeUrl(good), good, good);
+  }
   assert.equal(findUrl("глянь https://example.org/статья?id=5, пожалуйста."), "https://example.org/статья?id=5");
   assert.equal(findUrl("вот www.example.org/a)."), "https://www.example.org/a");
   assert.equal(findUrl("без ссылки"), "");

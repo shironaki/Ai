@@ -1121,6 +1121,20 @@ build, side_effects: "none" }` — без чтения и записи.
 в `<defs id="store">` → `settleRoom` → `paint()` с `options.room` → `scene.drawParts` рисует части со ссылками
 `<use href="#r-room-…">`. Вещь с листа — вложенный `<svg viewBox="место на листе">` со ссылкой на лист.
 
+## Что добавила 0.75.1: где что лежит
+
+Ссылка «где ты есть», будильник ВК, слой опечаток и две уязвимости (сообщение 94).
+
+| Что | Где |
+| --- | --- |
+| Вопрос «где ты ещё есть» | `WHERE_ASK` в `tgcloud/lib/heart.js` — `new RegExp([альт1$ … альт5$].join("|"), "iu")` из пяти формулировок; вызов `whereAmI` — до паспортной строки. «Где ты живёшь/обитаешь» и «где ты» — **не** здесь: их держит словарь |
+| Ответ со ссылками | `whereAmI`: ссылки собираются из `whoAmI` (Telegram) и `vkChatLink`, одна — кнопкой (`reply_markup`), `disable_web_page_preview`; репетиция (`turn.dry`) — без адресов |
+| Короткое имя ВК | `vkScreen`/`vkChatLink` в `tgcloud/lib/vk.js` (единственное правило вида `^[A-Za-z0-9._]{3,64}$`, снимает `@`); `VK_SCREEN` в `tgcloud/lib/config.js`, слот в `tgcloud/lib/secrets.js` (`inject-secrets.mjs` вписывает, мусор не ставит), `PHONE_CONFIG` в `scripts/vk-bot.mjs`, `SHAPES.VK_SCREEN` в `tgcloud/lib/settings.js`, строка в шаблоне `scripts/phone.sh` |
+| Будильник ВК | `tick` в `heart.js`: `!deployed && !IN_VK && seen.build !== BUILD` → `build_mismatch`. У ВК память своя (`~/.heart-vk.db`), опубликованной сборки нет — проверка только у облака |
+| Слой опечаток | `misheard(word)`, `misheardPhrase(text)` в `tgcloud/lib/slang.js`; вызывает `loose()` в `tgcloud/lib/phrasebook.js`: одно слово → перебор кандидатов, два слова → по одному слову. Правила: слово ≥ 5, одна гласная, согласные те же (`skeleton`), замена только безударная, **конечная гласная не меняется** (иначе «погода» → «погоди»). Решает всегда словарь, не похожесть |
+| Уязвимость SSRF | `safeUrl` в `tgcloud/lib/senses.js`: `DNS_TRICK` (`nip.io`, `sslip.io`, `xip.io`, `traefik.me`, `localtest.me`, `lvh.me`, `vcap.me`, `localhost.dk`, `local.gd`) и `NUMERIC_LABEL` (номер в первой метке) — мимо; редирект после ответа проверяется тем же `safeUrl` |
+| Тесты | `tests/where.test.mjs` (5), `tests/vkbot.test.mjs` (+2), `tests/senses.test.mjs` (+1 блок) |
+
 ## Что добавила 0.75.0: где что лежит
 
 Переход ВК↔Telegram (сообщение 93): паспорт человека, ключ перехода.

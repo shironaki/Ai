@@ -111,18 +111,25 @@ export const SHAPES = Object.freeze({
   VK_GROUP: { test: (value) => /^\d{1,20}$/u.test(value), why: "номер сообщества — только цифры (например 123456789)" },
   VK_TOKEN: { test: (value) => value.length >= 20 && !/\s/u.test(value), why: "токен — длинная строка без пробелов" },
   VK_OWNER: { test: (value) => /^\d{1,20}$/u.test(value), why: "номер страницы ВК — только цифры" },
+  // 0.75.1: короткое имя сообщества — из адреса vk.com/<имя>. Собака спереди не беда, её снимает `vkScreen`.
+  VK_SCREEN: { test: (value) => /^[A-Za-z0-9._]{3,64}$/u.test(value.replace(/^@/u, "")), why: "короткое имя — латиница, цифры, точка или подчёркивание (например ai_community)" },
   AI_PROVIDER_KEY: { test: (value) => value.length >= 10 && !/\s/u.test(value), why: "ключ — длинная строка без пробелов" },
 });
 
 /**
  * Что не так с настройкой ВК — словами, по одной причине за раз, чтобы не гадать. Пусто — всё на месте.
  * Возвращает `{ missing, malformed }`: имена, которых нет, и имена, значение которых не похоже на настоящее.
+ *
+ * `VK_SCREEN` (0.75.1) бота не останавливает: без него ВК работает, просто на вопрос «где ты ещё есть» она не даст
+ * ссылку. Поэтому он проверяется по виду, но в `missing` не попадает — иначе проверка писала бы «ВК не настроен»
+ * тому, у кого всё настроено.
  */
 export function vkTrouble({ env = process.env } = {}) {
   const needed = ["VK_TOKEN", "VK_GROUP"];
   const have = present(needed, { env });
   const missing = needed.filter(name => !have.includes(name));
-  const malformed = needed.filter(name => {
+  const shaped = [...needed, ...present(["VK_SCREEN"], { env })];
+  const malformed = shaped.filter(name => {
     const value = String(env[name] ?? "").trim();
     return value && SHAPES[name] && !SHAPES[name].test(value);
   }).map(name => ({ name, why: SHAPES[name].why, shape: String(env[name] ?? "").trim() }));

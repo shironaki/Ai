@@ -50,6 +50,9 @@ const PHONE_CONFIG = {
   // Переход между площадками (0.75.0): паспорт шифруется ключом, общим для обоих входов. Он не «ключ мозга» и не
   // секрет двери — своя строка HANDOFF_KEY в файле телефона, та же, что у сердца в Telegram.
   HANDOFF_KEY: String(process.env.HANDOFF_KEY ?? "").trim(),
+  // Где она есть (0.75.1): короткое имя сообщества, чтобы дать ссылку «напиши мне в ВК» на вопрос «где ты ещё
+  // обитаешь». Из ВК ссылку на Telegram сердце собирает само (`whoAmI`), а короткое имя ВК знает только телефон.
+  VK_SCREEN: String(process.env.VK_SCREEN ?? "").trim().replace(/^@/u, ""),
   SEARCH_KEYS: { tavily: spare.keys.tavily, exa: spare.keys.exa, you: spare.keys.you },
   DRAW_KEY: spare.keys.cloudflare,
 };
@@ -89,6 +92,9 @@ if (mode === "check") {
   console.log(`ВК: мозги (настройки) — ${PHONE_CONFIG.AI_MODEL ?? "модель не задана"}${Array.isArray(PHONE_CONFIG.AI_MODELS) && PHONE_CONFIG.AI_MODELS.length ? ` · запасные: ${PHONE_CONFIG.AI_MODELS.join(", ")}` : ""}`);
   console.log(`ВК: настройки — ${settings.found ? settings.file : "только окружение"}${settings.loaded.length ? ` (из файла: ${settings.loaded.filter(name => /^VK_|^AI_/u.test(name)).join(", ") || "ничего нового"})` : ""}`);
   console.log(`ВК: сообщество ${groupId}${Number(process.env.VK_OWNER ?? 0) > 0 ? `, хозяин — ${process.env.VK_OWNER}` : " (VK_OWNER не задан: хозяина в ВК не будет)"}`);
+  // 0.75.1: короткое имя — не обязанность, но без него на вопрос «где ты ещё есть» она не даст ссылку. Говорим это
+  // здесь, а не в общем отказе: ВК и без строки работает.
+  console.log(`ВК: короткое имя для ссылки — ${PHONE_CONFIG.VK_SCREEN ? PHONE_CONFIG.VK_SCREEN : "не задано (строка VK_SCREEN: на «где ты ещё есть» ссылки на ВК не будет)"}`);
   try {
     const info = await method("groups.getById", { group_id: groupId });
     console.log(`ВК: сообщество — ${info?.groups?.[0]?.name ?? `#${groupId}`}`);
