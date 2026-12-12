@@ -192,19 +192,26 @@ test("поворот головы: третий кадр позы лежит р�
     work2: ["work2c", "l"], "home-work2": ["home-work2c", "l"], tidy: ["tidyc", "l"], "home-tidy": ["home-tidyc", "l"],
     // 0.75.2: под гирляндой, с ленточкой и зевающая — вправо.
     tea2: ["tea2c", "r"], play: ["playc", "r"], tired: ["tiredc", "r"],
+    // 0.75.3: обиженные и ревнивые, танец с лентой, зевает под гирляндой, сон.
+    pout: ["poutc", "r"], pout2: ["pout2c", "r"], jealous: ["jealousc", "r"], jealous2: ["jealous2c", "r"],
+    play2: ["play2c", "r"], tired2: ["tired2c", "r"], sleep: ["sleepc", "r"],
   });
   // Каким рисунком страница приходит к этой позе: состояние и место.
   // 0.66.0: с кружкой у окна она сидит на подоконнике (`tea4`); стоящая с кружкой (`tea`) — у карты звёздного неба.
   const HOW = {
     work: ["дело", "desk"], tea: ["уют", "map"], work3: ["дело", "chair"], tea3: ["уют", "chair"], read: ["уют", "read"],
     work2: ["дело", "sill"], tidy: ["дело", "dust"],
-    // 0.75.2: у этих трёх поворот есть только в куртке — место, где они стоят.
+    // 0.75.2–0.75.3: у этих поворот есть только в куртке — место, где они стоят.
     tea2: ["уют", "garland"], play: ["игра", "shelf"], tired: ["устала", "desk"],
+    pout: ["обида", "back"], pout2: ["обида", "shelf"], jealous: ["ревность", "garland"], jealous2: ["ревность", "desk"],
+    play2: ["игра", "dance"], tired2: ["устала", "garland"], sleep: ["сон", "nap"],
   };
   assert.equal(scene.turnOf("work"), "workc");
   assert.equal(scene.turnOf("tea"), "teac");
   assert.equal(scene.turnOf("read"), "readc");
-  assert.equal(scene.turnOf("sleep"), null);
+  // 0.75.3: сон тоже поворачивается — она поднимает лицо, не просыпаясь; «кадра нет» теперь у несуществующего имени.
+  assert.equal(scene.turnOf("sleep"), "sleepc");
+  assert.equal(scene.turnOf("нет такой"), null);
   assert.equal(scene.turnOf(null), null);
   const load = async (name) => (await import(`../miniapp/her/${name}.js`)).default;
   for (const [pose, [turnName, side]] of Object.entries(scene.HER_TURNS)) {

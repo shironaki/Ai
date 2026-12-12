@@ -2032,6 +2032,10 @@ export const HER_TURNS = Object.freeze({
   // 0.75.2 (11.12.2026, «повороты головы — делай»): стоя с гирляндой под ёлкой, с ленточкой, зевающая и с кружкой
   // — вправо; нарядных (157) не трогали.
   tea2: ["tea2c", "r"], play: ["playc", "r"], tired: ["tiredc", "r"],
+  // 0.75.3: остальные стоящие — обиженная (у карты и у полки), ревнивая (у карты, на полке, у полки), танцующая с
+  // лентой, зевающая под гирляндой. Сторона та же — вправо. Сон — тоже поворот: она поднимает лицо, не просыпаясь.
+  pout: ["poutc", "r"], pout2: ["pout2c", "r"], jealous: ["jealousc", "r"], jealous2: ["jealous2c", "r"],
+  play2: ["play2c", "r"], tired2: ["tired2c", "r"], sleep: ["sleepc", "r"],
 });
 export const turnOf = (name) => (typeof name === "string" && Object.hasOwn(HER_TURNS, name) ? HER_TURNS[name][0] : null);
 const FRAME_NAMES = new Set([...Object.values(HER_FRAMES), ...Object.values(HER_TURNS)].map(([name]) => name));

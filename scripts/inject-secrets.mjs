@@ -98,7 +98,9 @@ if (!handoffKey) warn("HANDOFF_KEY is empty: the transfer between VK and Telegra
 
 // Короткое имя ВК (0.75.1): не секрет, но облако не читает файл телефона. Мусор молча не ставим — иначе ссылка
 // «напиши мне в ВК» поведёт в никуда.
-let vkScreen = String(process.env.VK_SCREEN ?? "").trim().replace(/^@/u, "");
+// 0.75.2: принимается и адрес целиком (https://vk.ru/angelfredoom) — имя берётся из хвоста, как в `vkScreen`.
+const rawScreen = String(process.env.VK_SCREEN ?? "").trim();
+let vkScreen = rawScreen.replace(/^https?:\/\//u, "").replace(/^(?:www\.|m\.)?vk\.(?:ru|com)\/?/iu, "").replace(/[?#].*$/u, "").replace(/\/+$/u, "").replace(/^@/u, "");
 if (vkScreen && !/^[A-Za-z0-9._]{3,64}$/u.test(vkScreen)) {
   warn("VK_SCREEN does not look like a short community name (letters, digits, dot, underscore): the VK link stays off.");
   vkScreen = "";
