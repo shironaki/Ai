@@ -1187,11 +1187,12 @@ test("функция комнаты: вещи приходят со времен
   const h = heart(ON, { now: time.now, random: () => 0 });
   sdk().kv.set(FIRST_KEY(5), JSON.stringify({ at: NOON - 35 * DAY }));
   const seen = await h.onRoom({ do: "look" }, from(5));
-  // За заход — не больше двух новостей; на рисунке — всё, что уже есть.
-  assert.deepEqual(seen.things.map(item => item.key), ["кружка", "тапочки", "подушка", "снимок"]);
+  // За заход — не больше двух новостей; на рисунке — всё, что уже есть. 0.74.0: вещи идут чаще (3, 7, 12, 18, 25,
+  // 40, 70 дней) — на тридцать пятый день плед уже стоит, а календарь ждёт сорокового: «через 5 дней», а не «через 25».
+  assert.deepEqual(seen.things.map(item => item.key), ["кружка", "тапочки", "подушка", "снимок", "плед"]);
   assert.deepEqual(seen.fresh, ["кружка", "тапочки"]);
   for (const item of seen.things) { assert.ok(item.title.length > 3); assert.ok(pool(`вещь:${item.key}`).includes(item.line), item.line); }
-  assert.deepEqual(seen.next, { days: 25 });
+  assert.deepEqual(seen.next, { days: 5 });
   assert.match(logic.applyLook(logic.blank(), seen).said, /\nНовое в комнате\. .+\nНовое в комнате\. /u);
   // Любимый цвет — абажур этого цвета.
   await h.onMessage(message("мой любимый цвет — синий"), KEY);
@@ -1777,9 +1778,17 @@ test("страница: папка уходит на платформу файл
   // списке пижамных поз; 360 → 362 КБ и 574 → 576. Запас был 2166 и 1031 байт — тонкий для следующей правки.
   // С 0.72.16 — место щёк для румянца у 26 поз (`HER_CHEEKS`) и кнопка-микрофон в комнате (запись, 60 секунд):
   // 362 → 367 КБ, 576 → 588 (запись голосом — с комментариями). Микрофон — новая небольшая часть страницы.
-  assert.ok(sent < 367_500, `страница без комментариев весит ${sent} байт — открываться должна сразу`);
+  // 0.73.0 — микрофон стал слышен (пауза пробуждения, порог пустой записи, досыл хвоста записи), разрешение
+  // спрашивается заранее, а нижняя часть комнаты переделана: 367 → 377 КБ, 588 → 617 (с комментариями).
+  // 0.74.0 — меню проверки для владельца (сборка, микрофон, звук, перечитать комнату, забрать журнал) и микрофон
+  // одной дорожкой на заход: 377 → 383 КБ, 617 → 621. Меню — десятая часть прибавки, остальное — микрофон и правки
+  // ответов; новых картинок и модулей нет.
+  // 0.74.0, хвост: накопительный пик громкости за запись (`voiceCollect`) — ещё 400 байт; 383 → 384 КБ.
+  assert.ok(sent < 384_000, `страница без комментариев весит ${sent} байт — открываться должна сразу`);
   // Не облегчилась (телефон об этом скажет) — уйдёт как лежит: и такая не должна разбухать незаметно.
-  assert.ok(total < 588_000, `страница с комментариями весит ${total} байт`);
+  // 0.75.3: семь новых поворотов головы (обида, ревность, танец, зевает, сон) — к `scene.js` прибавились
+  // комментарии о них; без комментариев страница не выросла вовсе: все кадры лежат отдельными модулями.
+  assert.ok(total < 624_000, `страница с комментариями весит ${total} байт`);
   assert.ok(statSync(new URL("sound.js", folder)).size < 32_000, "звук — маленький модуль: шум и тон делает сам телефон (напевание 0.72.13 и лепет 0.72.15 — ещё четыре тысячи)");
   // Её картинки (0.40.0) — по модулю на спрайт, и ничего больше. Грузится только та, что нужна сейчас (и следующая
   // поза — заранее), поэтому мера у каждой своя; все вместе — чтобы папка не разбухала незаметно: предел растёт
@@ -1816,7 +1825,7 @@ test("страница: папка уходит на платформу файл
     assert.ok(html.includes(`.rainbox .plane.${plane} { animation: rain-${plane} ${seconds}s linear infinite; }`), plane);
     assert.ok(html.includes(`@keyframes rain-${plane} { to { transform: translate(${pct(x)}%, ${pct(y)}%); } }`), plane);
   }
-  for (const id of ["app", "stage", "sky", "rainFar", "rainNear", "room", "backdrop", "inside", "talk", "who", "say", "retry", "scene", "sceneText", "sceneChoice", "scenePicked", "actions", "tools", "sound", "home", "hint", "foot", "teas"]) assert.match(html, new RegExp(` id="${id}"`, "u"), id);
+  for (const id of ["app", "stage", "sky", "rainFar", "rainNear", "room", "backdrop", "inside", "talk", "who", "say", "retry", "scene", "sceneText", "sceneChoice", "scenePicked", "actions", "tools", "sound", "home", "foot", "teas"]) assert.match(html, new RegExp(` id="${id}"`, "u"), id);
   // Пять кнопок заботы — теми же словами, что знает сердце.
   assert.deepEqual([...html.matchAll(/<button type="button" data-act="([a-z]+)"/gu)].map(found => found[1]), [...logic.CARE]);
   assert.deepEqual([...html.matchAll(/data-pick="([01])"/gu)].map(found => found[1]), ["0", "1"]);
@@ -2279,13 +2288,69 @@ test("0.72.16, сказать голосом: в комнате есть кно�
   // Без записи (витрина, старый телефон, закрытый микрофон) — говорит словами, а не молчит.
   assert.match(page, /Голосом здесь не записать: телефон не даёт комнате микрофон\. Скажите словами — поле рядом\./u);
   assert.match(page, /Микрофон закрыт: разрешите комнате слушать — и нажмите кнопку ещё раз\./u);
-  assert.match(page, /Совсем тихо вышло: ничего не записалось\./u);
-  // Расслышанное — под её ответом, чтобы видно было, правильно ли услышала.
-  assert.match(page, /🎤 «\$\{result\.heard\}»/u);
+  // 0.73.0: порог пустой записи опущен до 150 байт, а слова — про пустоту и про то, что говорить можно сразу:
+  // прежде контейнер webm (около двухсот байт) сам весил больше порога в 400, и короткое «да» считалось тишиной.
+  assert.match(page, /Ничего не записалось: вышло пусто\. Нажмите микрофон и скажите ещё раз — говорить можно сразу/u);
+  assert.match(page, /if \(clip\.size < 150\)/u);
+  // Микрофон, который не даёт ни одного отсчёта, отличается от «человек молчал»: об этом говорит своя строка.
+  assert.match(page, /Микрофон молчит: звука от него нет совсем\./u);
+  // Громкость за всю запись, а не за её последний миг (0.74.0): «да» сразу после нажатия и молчание дальше — это
+  // звук был, и «молчит» о нём — неправда.
+  assert.match(page, /function voiceCollect\(watch\) \{/u);
+  assert.match(page, /peak\.value = Math\.max\(peak\.value \?\? 0, now\);/u);
+  assert.match(page, /const peak = voiceStop\(voiceCollected\);/u);
+  // 0.74.0, скриншоты 08.12. Диалог «Разрешить» вставал поверх «Включаю микрофон…», а сразу после разрешения было
+  // «Микрофон молчит»: микрофон открывался дважды — вопросом в `micAsk` и записью, — и вторая дорожка молчала.
+  // Теперь дорожка одна на заход и она же идёт в запись; заранее разрешение не спрашивается вовсе.
+  assert.doesNotMatch(page, /micAsk\(/u, "второго getUserMedia ради вопроса нет: вопрос и запись — одно касание");
+  assert.match(page, /async function micState\(\)/u);
+  assert.match(page, /async function micTrack\(\)/u);
+  assert.match(page, /if \(micStream && micStream\.getAudioTracks\(\)\.some\(track => track\.readyState === "live"\)\) return micStream;/u);
+  assert.match(page, /function micLet\(\)/u);
+  assert.match(page, /micLater\(60_000\);/u);
+  // Запись начинается сразу, без паузы «прогрева»: она съедала первое слово («да» сразу после нажатия).
+  assert.doesNotMatch(page, /VOICE_WARM_MS|VOICE_LEVEL_MS/u, "паузы прогрева больше нет: она съедала первое слово");
+  // Про вопрос говорят заранее — одной строкой вместе с «включаю», а не отдельным состоянием посреди нажатия.
+  assert.match(page, /const fresh = !micStream;/u);
+  assert.match(page, /В телефоне может появиться вопрос о разрешении — ответьте «Разрешить»/u);
+  // Отклик в руке (0.74.0, слово владельца «buzz слишком громкий/резкий»): самое сильное — «soft», а «error» —
+  // только у отказа: ошибку надо почувствовать, всё остальное — касание, а не удар.
+  assert.match(page, /const BUZZ_KIND = Object\.freeze\(\{ light: "soft", medium: "soft", error: "error" \}\);/u);
+  assert.match(page, /else tg\?\.HapticFeedback\?\.impactOccurred\?\.\(mapped\);/u);
+  // Расслышанное — под её ответом, чтобы видно было, правильно ли услышала. 0.73.0: строка чистится
+  // (`logic.scrub`) и из неё убираются кавычки и угловые скобки — её произнёс человек, а не разметка страницы.
+  assert.match(page, /🎤 «\$\{heard\}»/u);
+  assert.match(page, /const heard = logic\.scrub\(result\.heard, 400\)/u);
   const door = await import("../tgcloud/lib/roomdoor.js");
   assert.deepEqual([door.VOICE_SECONDS, door.VOICE_MAX], [60, 600_000]);
   // Микрофон — сразу у кнопки в комнате: не через системную клавиатуру и не через чат.
   assert.match(page, /\$\("mic"\)\?\.addEventListener\("click", \(\) => speakIt\(\)\);/u);
+});
+
+test("0.74.0, меню проверки: живёт под строкой «страница N» долгим нажатием, только хозяину; в нём — сборка, микрофон, звук и журнал", async () => {
+  const html = readFileSync(new URL("../miniapp/index.html", import.meta.url), "utf8");
+  const page = readFileSync(new URL("../miniapp/app.js", import.meta.url), "utf8");
+  // Место — там же, где журнал ошибок: владелец уже знает эту строку, а обычное нажатие по-прежнему открывает журнал.
+  assert.match(html, /<section class="dev" id="dev" hidden aria-label="Меню проверки">/u);
+  for (const id of ["devFacts", "devLook", "devMic", "devSound", "devCopy", "devSay", "devClose"]) assert.match(html, new RegExp(` id="${id}"`, "u"), id);
+  assert.match(page, /const devShown = \(\) => Boolean\(state\.owner\) && !state\.demo;/u, "гостю меню не открыть");
+  // Долгое нажатие, а не обычное: журнал ошибок остаётся на месте.
+  assert.match(page, /footHold = setTimeout\(\(\) => \{ footLong = true; devOpen\(\); buzz\("light"\); \}, 600\);/u);
+  assert.match(page, /if \(footLong\) \{ footLong = false; event\.preventDefault\(\); return; \}/u);
+  // Что показывает: сборку, связь, микрофон, звук, картинку и журнал — словами.
+  for (const line of ["страница ${PAGE} · сердце ${state.build || \"не назвало\"}", "связь: ", "микрофон: ", "звук: ", "картинка Аи: ", "журнал: "]) assert.ok(page.includes(line), line);
+  // Кнопки: перечитать комнату, проверить микрофон (дорожкой и громкостью), проверить звук, забрать журнал.
+  assert.match(page, /\$\("devLook"\)\?\.addEventListener\("click", \(\) => \{/u);
+  assert.match(page, /const stream = await micTrack\(\);[\s\S]*const peak = voicePeakNow\(level\);/u);
+  assert.match(page, /\$\("devSound"\)\?\.addEventListener\("click", async \(\) => \{/u);
+  assert.match(page, /async function copyText\(text\) \{/u);
+  // Меню выключено разметкой и не рисуется гостю даже после нажатия: `hidden` снимается только у хозяина.
+  assert.match(page, /if \(!devShown\(\)\) return;\s+const box = \$\("dev"\);/u);
+  // Признак «картинка ещё в пути» — общий (0.74.0, хвост): в `paint()` он был локальной переменной, а меню читает его
+  // снаружи, и у хозяина меню падало бы с ReferenceError. Объявлен рядом с `lookedAt`, а `paint()` его только пишет.
+  assert.match(page, /let tardy = false;/u, "признак картинки объявлен на уровне страницы, а не внутри paint()");
+  assert.doesNotMatch(page, /\n  let tardy = false;/u, "и не переобъявлен локально");
+  assert.match(page, /\n  tardy = false;\n  if \(canPaint\) \{/u);
 });
 
 test("0.60.0, витрина: после корма Байт ест из полной миски — как у сердца («наедается»)", () => {

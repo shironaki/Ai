@@ -788,3 +788,135 @@ export function createDoor({ key = "", onRoom = null, api = null, store = null, 
 
   return Object.freeze({ enabled, channel, mine, onPost, stray, ready, says, sweep, line });
 }
+
+/* ── паспорт перехода между площадками (0.75.0) ───────────────────────────────────────────────────────────────
+ * Владелец: «делаем переход между ВК и ТГ, и при таком переходе Аи сможет запомнить человека». Одна личность, два
+ * входа — и между ними переносится то, что она о человеке знает.
+ *
+ * Как. Обе площадки — одно сердце, но у каждой своя память: у Telegram база платформы, у ВК файл на телефоне. У
+ * человека нет ни того, ни другого ключа, и передавать ему память открытым текстом нельзя. Поэтому карточку
+ * подписывает и шифрует ключ, общий для обоих входов: `HANDOFF_KEY` в файле телефона (48+ знаков, своя строка). Из
+ * него выводятся два ключа: один шифрует (AES-GCM), другой подписывает (HMAC-SHA256) — тот же примитив, что у двери.
+ *
+ * Паспорт — одна строка: `AI-HANDOFF1 <слова своего алфавита>`. Строка переносится любым способом, который и так
+ * есть у человека: «скопировать» в Telegram, личное сообщение в ВК, заметки телефона. Ни файла, ни сервера, ни
+ * второго бота. Чужой, у кого нет ключа, из неё не прочтёт ничего; подделанный паспорт не откроется (метка
+ * подлинности у AES-GCM своя, подпись — сверху).
+ *
+ * Что внутри: имя, город, пол, «ты/вы», длина ответов, первый день знакомства и то, что человек сам просил
+ * запомнить. НЕ переписка и не отношения: у площадок они свои, и переносить их — значит выдумывать общий разговор.
+ */
+export const HANDOFF_PREFIX = "AI-HANDOFF1";
+/** Сколько живёт паспорт: через сутки им уже не пользуются, а старое не должно открываться годами. */
+export const HANDOFF_TTL_MS = 7 * 24 * 3600_000;
+/** Знаков в строке паспорта: имя, город, память — всё вместе. Больше человеку на телефоне не перенести. */
+export const HANDOFF_MAX = 4000;
+const HANDOFF_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+/**
+ * Ключ перехода годится, если он длинный и не похож на образец из файла: 32 знака — предел, ниже которого
+ * вывод ключей слабый; «впишите сюда» ключом не считается.
+ */
+export function handoffKey(value) {
+  const key = String(value ?? "").trim();
+  return key.length >= 32 && key.length <= 200 && /^[\x21-\x7e]+$/u.test(key) ? key : "";
+}
+
+/** Байты → слова своего алфавита без «=»: строка переносится руками и не ломается о разметку. */
+function handoffWords(bytes) {
+  let out = "";
+  for (let index = 0; index < bytes.length; index += 3) {
+    const a = bytes[index], b = bytes[index + 1], c = bytes[index + 2];
+    out += HANDOFF_ALPHABET[a >> 2] + HANDOFF_ALPHABET[((a & 3) << 4) | ((b ?? 0) >> 4)];
+    if (index + 1 < bytes.length) out += HANDOFF_ALPHABET[((b & 15) << 2) | ((c ?? 0) >> 6)];
+    if (index + 2 < bytes.length) out += HANDOFF_ALPHABET[c & 63];
+  }
+  return out;
+}
+
+/** Обратно: строка → байты. Не наш алфавит — пусто, и это отказ, а не половина паспорта. */
+function handoffBytes(text) {
+  const clean = String(text ?? "").trim();
+  if (!clean || !/^[A-Za-z0-9_-]+$/u.test(clean)) return new Uint8Array(0);
+  const out = [];
+  let bits = 0, acc = 0;
+  for (const char of clean) {
+    const six = HANDOFF_ALPHABET.indexOf(char);
+    if (six < 0) return new Uint8Array(0);
+    acc = ((acc << 6) | six) & 0xffffff;
+    bits += 6;
+    if (bits >= 8) { bits -= 8; out.push((acc >> bits) & 255); }
+  }
+  return Uint8Array.from(out);
+}
+
+/** Ключи перехода из строки телефона: один шифрует, другой подписывает — из одного ключа и двух разных меток. */
+async function handoffWords2(job) {
+  const engine = subtle();
+  if (!engine) throw Error("crypto_unavailable");
+  const base = await engine.importKey("raw", new TextEncoder().encode(String(job)), { name: "PBKDF2" }, false, ["deriveBits"]);
+  const derive = async (label) => new Uint8Array(await engine.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: new TextEncoder().encode(`ai-handoff:${label}`), iterations: 60_000 }, base, 256));
+  return { cipher: await derive("cipher"), sign: await derive("sign") };
+}
+
+/**
+ * Собрать паспорт: `{ ok: true, line }` или `{ ok: false, code }`. `card` — то, что переносится (его собирает
+ * сердце); здесь только шифрование строки и срок.
+ */
+export async function sealHandoff(key, card, now = () => Date.now()) {
+  const job = handoffKey(key);
+  if (!job) return { ok: false, code: "no_key" };
+  const engine = subtle();
+  if (!engine) return { ok: false, code: "crypto_unavailable" };
+  const at = now();
+  const body = new TextEncoder().encode(JSON.stringify({ ...card, at }));
+  const keys = await handoffWords2(job);
+  const iv = new Uint8Array(12);
+  try { globalThis.crypto.getRandomValues(iv); } catch { return { ok: false, code: "crypto_unavailable" }; }
+  const cipherKey = await engine.importKey("raw", keys.cipher, { name: "AES-GCM" }, false, ["encrypt"]);
+  const packed = new Uint8Array(await engine.encrypt({ name: "AES-GCM", iv, tagLength: 128 }, cipherKey, body));
+  const wire = new Uint8Array(iv.length + packed.length);
+  wire.set(iv, 0); wire.set(packed, iv.length);
+  const sigKey = await engine.importKey("raw", keys.sign, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = new Uint8Array(await engine.sign("HMAC", sigKey, wire));
+  const line = `${HANDOFF_PREFIX} ${handoffWords(sig.slice(0, 16))}.${handoffWords(wire)}`;
+  return line.length <= HANDOFF_MAX ? { ok: true, line, at } : { ok: false, code: "too_big" };
+}
+
+/**
+ * Разобрать паспорт: `{ ok: true, card, at }` или `{ ok: false, code }` — `no_key`, `not_mine` (не паспорт или
+ * испорчен), `forged` (подпись не сошлась), `expired` (старше срока), `crypto_unavailable`.
+ */
+export async function openHandoff(key, line, now = () => Date.now()) {
+  const job = handoffKey(key);
+  if (!job) return { ok: false, code: "no_key" };
+  const engine = subtle();
+  if (!engine) return { ok: false, code: "crypto_unavailable" };
+  const raw = String(line ?? "").trim();
+  if (!raw.startsWith(HANDOFF_PREFIX)) return { ok: false, code: "not_mine" };
+  const rest = raw.slice(HANDOFF_PREFIX.length).trim();
+  const at = rest.indexOf(".");
+  if (at <= 0) return { ok: false, code: "not_mine" };
+  const sig = handoffBytes(rest.slice(0, at));
+  const wire = handoffBytes(rest.slice(at + 1));
+  if (sig.length !== 16 || wire.length < 13) return { ok: false, code: "not_mine" };
+  const keys = await handoffWords2(job);
+  try {
+    const sigKey = await engine.importKey("raw", keys.sign, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    const freshSig = new Uint8Array(await engine.sign("HMAC", sigKey, wire));
+    let diff = 0;
+    for (let index = 0; index < 16; index += 1) diff |= sig[index] ^ freshSig[index];
+    if (diff !== 0) return { ok: false, code: "forged" };
+  } catch { return { ok: false, code: "forged" }; }
+  let text = "";
+  try {
+    const cipherKey = await engine.importKey("raw", keys.cipher, { name: "AES-GCM" }, false, ["decrypt"]);
+    const body = await engine.decrypt({ name: "AES-GCM", iv: wire.slice(0, 12), tagLength: 128 }, cipherKey, wire.slice(12));
+    text = new TextDecoder().decode(body);
+  } catch { return { ok: false, code: "forged" }; }
+  let card = null;
+  try { card = JSON.parse(text); } catch { return { ok: false, code: "not_mine" }; }
+  if (!card || typeof card !== "object" || Array.isArray(card) || card.v !== 1) return { ok: false, code: "not_mine" };
+  const made = Number(card.at) || 0;
+  if (!made || now() - made > HANDOFF_TTL_MS) return { ok: false, code: "expired" };
+  return { ok: true, card, at: made };
+}

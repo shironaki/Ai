@@ -23,7 +23,7 @@ export const INTENTS = Object.freeze([
   "remember", "memories", "forget",
   "profile", "inventory", "relationship", "card",
   "play", "roll", "sister_play", "summon", "news", "sister_news",
-  "no_flirt", "yes_flirt", "no_jealous", "yes_jealous", "no_reactions", "no_night", "no_voice", "yes_voice", "say_voice",
+  "no_flirt", "yes_flirt", "no_jealous", "yes_jealous", "no_reactions", "no_night", "no_voice", "yes_voice", "voice_reply_on_voice", "say_voice",
   "whyquiet", "not_mine",
   "help", "whoami", "version", "status",
   "teach", "lessons", "unlearn", "judge", "learned", "why_answer",
@@ -244,7 +244,10 @@ export function parseIntent(text) {
   if (/^(?:не\s+пиши\s+(?:мне\s+)?ночью|не\s+беспокой(?:\s+меня)?\s+ночью)$/u.test(value)) return sure("no_night");
   // Голосом — на голос (0.69.0, идея 74, правило 154): на голосовое она отвечает и голосовым; это можно выключить.
   if (/^(?:не\s+отвечай\s+(?:мне\s+)?голосом|без\s+голосовых|не\s+(?:шли|присылай)\s+(?:мне\s+)?голосовые|отвечай\s+(?:мне\s+)?(?:только\s+)?текстом)$/u.test(value)) return sure("no_voice");
-  if (/^(?:отвечай\s+(?:мне\s+)?голосом|можешь\s+отвечать\s+(?:мне\s+)?голосом|можно\s+голосом|верни\s+голосовые)$/u.test(value)) return sure("yes_voice");
+  // 0.75.4: два разных желания, и раньше они были одним словом. «Отвечай голосом» — коротко: текстом и голосом
+  // на каждое сообщение. «На голос» — прежнее поведение: голосовое только в ответ на голосовое.
+  if (/^(?:отвечай\s+(?:мне\s+)?голосом(?:\s+на\s+(?:вс[её]|каждое\s+сообщение))?|можешь\s+отвечать\s+(?:мне\s+)?голосом(?:\s+на\s+(?:вс[её]|каждое\s+сообщение))?|можно\s+голосом|верни\s+голосовые|говори\s+(?:мне\s+)?голосом|отвечай\s+(?:мне\s+)?голосовыми)$/u.test(value)) return sure("yes_voice");
+  if (/^(?:отвечай\s+голосом\s+(?:только\s+)?на\s+голос|голосом\s+только\s+на\s+голос|на\s+голос\s+голосом)$/u.test(value)) return sure("voice_reply_on_voice");
   // «Скажи голосом» — одно голосовое по просьбе; со словами после — произносит их.
   const aloud = /^(?:скажи|ответь|произнеси)\s+(?:это\s+|что\s+нибудь\s+|что-нибудь\s+)?голосом(?:[\s:,—–-]+(.+))?$/u.exec(value);
   if (aloud) return sure("say_voice", (aloud[1] ?? "").trim());

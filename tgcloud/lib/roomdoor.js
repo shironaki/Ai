@@ -599,6 +599,8 @@ export function createRoomDoor(deps) {
         let words = (typeof input?.text === "string" ? input.text : "").replace(/\s+/gu, " ").trim();
         let heard = null;
         if (audio) {
+          // Миллион байт base64 — это шестьсот тысяч звука, и `VOICE_MAX` считает именно знаки строки. Страница
+          // проверяет то же самое до отправки (0.73.0): отказ здесь — уже на случай чужой сборки страницы.
           if (audio.length > VOICE_MAX) return refuse("big", "Запись слишком тяжёлая — такую я не разберу. Скажите короче.");
           if (Number(clip?.seconds) > VOICE_SECONDS) return refuse("long", "Дольше минуты я в комнате не слушаю. Скажите короче — или напишите.");
           heard = await roomHeard(turn, { audio, type: String(clip?.type ?? ""), seconds: Number(clip?.seconds) || 1 });

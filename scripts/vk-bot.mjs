@@ -17,9 +17,12 @@
  * Что где: транспорт — `tgcloud/lib/vk.js` (проверен без сети), память — `tgcloud/lib/localkit.js`, сердце — то же
  * `tgcloud/lib/heart.js`, что у Telegram, без единой правки. Отсюда только сеть ВК и цикл опроса.
  */
+import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { createVk } from "../tgcloud/lib/vk.js";
 import { openLocalDb } from "../tgcloud/lib/localkit.js";
-import { loadSettings, vkTroubleText } from "../tgcloud/lib/settings.js";
+import { loadSettings, vkTroubleText, filesHaveKeys, vkNotes } from "../tgcloud/lib/settings.js";
 
 // Настройки — из `~/.heart.env`, как у всего телефона (0.72.17, сообщение владельца: «я же указал и группу, и токен и
 // владельца» — указал, а скрипт смотрел только в окружение). Окружение сильнее файла.
@@ -44,6 +47,12 @@ const PHONE_CONFIG = {
   // Запасные ключи и рисунок — из `~/.heart.env` (`KEY_GIGACHAT`, `KEY_CLOUDFLARE`, `AI_EXTRA_KEYS`): бот публикацию
   // не делает, а `lib/secrets.js` в git пуст, так что эти строки — единственный источник.
   AI_EXTRA_KEYS: spare.keys,
+  // Переход между площадками (0.75.0): паспорт шифруется ключом, общим для обоих входов. Он не «ключ мозга» и не
+  // секрет двери — своя строка HANDOFF_KEY в файле телефона, та же, что у сердца в Telegram.
+  HANDOFF_KEY: String(process.env.HANDOFF_KEY ?? "").trim(),
+  // Где она есть (0.75.1): короткое имя сообщества, чтобы дать ссылку «напиши мне в ВК» на вопрос «где ты ещё
+  // обитаешь». Из ВК ссылку на Telegram сердце собирает само (`whoAmI`), а короткое имя ВК знает только телефон.
+  VK_SCREEN: String(process.env.VK_SCREEN ?? "").trim().replace(/^@/u, ""),
   SEARCH_KEYS: { tavily: spare.keys.tavily, exa: spare.keys.exa, you: spare.keys.you },
   DRAW_KEY: spare.keys.cloudflare,
 };
@@ -83,6 +92,9 @@ if (mode === "check") {
   console.log(`ВК: мозги (настройки) — ${PHONE_CONFIG.AI_MODEL ?? "модель не задана"}${Array.isArray(PHONE_CONFIG.AI_MODELS) && PHONE_CONFIG.AI_MODELS.length ? ` · запасные: ${PHONE_CONFIG.AI_MODELS.join(", ")}` : ""}`);
   console.log(`ВК: настройки — ${settings.found ? settings.file : "только окружение"}${settings.loaded.length ? ` (из файла: ${settings.loaded.filter(name => /^VK_|^AI_/u.test(name)).join(", ") || "ничего нового"})` : ""}`);
   console.log(`ВК: сообщество ${groupId}${Number(process.env.VK_OWNER ?? 0) > 0 ? `, хозяин — ${process.env.VK_OWNER}` : " (VK_OWNER не задан: хозяина в ВК не будет)"}`);
+  // 0.75.1: короткое имя — не обязанность, но без него на вопрос «где ты ещё есть» она не даст ссылку. Говорим это
+  // здесь, а не в общем отказе: ВК и без строки работает.
+  console.log(`ВК: короткое имя для ссылки — ${PHONE_CONFIG.VK_SCREEN ? PHONE_CONFIG.VK_SCREEN : "не задано (строка VK_SCREEN: на «где ты ещё есть» ссылки на ВК не будет)"}`);
   try {
     const info = await method("groups.getById", { group_id: groupId });
     console.log(`ВК: сообщество — ${info?.groups?.[0]?.name ?? `#${groupId}`}`);
@@ -91,6 +103,8 @@ if (mode === "check") {
     const server = await method("groups.getLongPollServer", { group_id: groupId });
     console.log(`ВК: Long Poll ${server?.server ? "включён" : "не настроен"}`);
   } catch (error) { console.error(`ВК: Long Poll не отдаётся — включите его и право «Управление сообществом» — ${error.message}`); process.exit(1); }
+  // 0.73.0: заодно сказать, что бот делает сам и что выключали — `VK_TICK` и `VK_SYNC` из файла телефона.
+  for (const note of vkNotes({ env: process.env, have: filesHaveKeys() })) console.log(`ВК: ${note}`);
   console.log("ВК: проверка пройдена — можно запускать без --check.");
   process.exit(0);
 }
@@ -162,6 +176,53 @@ if (mode === "once") {
  * памяти (`~/.heart-vk.db`), что и всё остальное, — перезапуск их не сбрасывает, а долгая пауза видна: сердце
  * compares разницу и не врёт о точности.
  */
+/**
+ * Обновление на ходу (0.73.0, сообщение 91: «автообновление на ВК не работает, приходится перезапускать»).
+ *
+ * Почему не работало. Обновлял телефон — тот самый `phone.sh run`: он берёт ветку, переходит на новый коммит и
+ * перезапускает **себя**. Бот ВК при этом — отдельный процесс, запущенный из той же папки: `node` уже прочитал
+ * модули в память, и подмена файлов под ним ничего не меняет до перезапуска. Отсюда и «приходится перезапускать».
+ *
+ * Что теперь. Раз в `VK_SYNC_EVERY` секунд (по умолчанию — минута) бот смотрит на тот же коммит, что и телефон, и
+ * на свою сборку. Коммит сменился — он мягко выходит с кодом 75, а `phone.sh vk` запускает его снова уже на новых
+ * файлах. Сборка сменилась без нового коммита (`node --check` правил) — та же история. Папка грязная — не трогаем
+ * ничего: чужие правки не наша забота.
+ *
+ * `VK_SYNC=0` выключает: тогда бот живёт на том, что было при запуске.
+ */
+const SYNC_EVERY = Math.max(0, Number(process.env.VK_SYNC_EVERY ?? 60) || 0);
+const syncOn = SYNC_EVERY > 0 && String(process.env.VK_SYNC ?? "1") !== "0";
+const REPO = fileURLToPath(new URL("..", import.meta.url));
+const BUILD_NOW = (() => { try { return String(readFileSync(new URL("../tgcloud/lib/heart.js", import.meta.url), "utf8").match(/^export const BUILD = "([^"]+)";/mu)?.[1] ?? ""); } catch { return ""; } })();
+/** Тихо спросить git, ничего не меняя: только чтение. */
+function gitText(args) {
+  try { return String(execFileSync("git", ["-C", REPO, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 8000 }) ?? "").trim(); } catch { return ""; }
+}
+const headNow = () => gitText(["rev-parse", "HEAD"]);
+let seenHead = headNow(), seenBuild = BUILD_NOW;
+/**
+ * Коммит сменился — выйти и родиться снова. `phone.sh vk` ждёт именно этот код и перезапускает бота: так модули
+ * читаются заново, а память (`~/.heart-vk.db`) остаётся на месте.
+ */
+function followBuild(where) {
+  if (!syncOn) return false;
+  const head = headNow();
+  if (!head) return false;
+  if (head !== seenHead) {
+    console.log(`ВК: пришёл коммит ${head.slice(0, 7)} — перезапускаюсь, чтобы работать на нём (${where}). Память на месте.`);
+    return true;
+  }
+  let build = "";
+  try { build = String(readFileSync(new URL("../tgcloud/lib/heart.js", import.meta.url), "utf8").match(/^export const BUILD = "([^"]+)";/mu)?.[1] ?? ""); } catch { /* файла нет — сборка не сменится */ }
+  if (build && seenBuild && build !== seenBuild) {
+    console.log(`ВК: сборка в папке ${build}, а работаю на ${seenBuild} — перезапускаюсь (${where}).`);
+    return true;
+  }
+  seenHead = head; seenBuild = build || seenBuild;
+  return false;
+}
+const RESTART_CODE = 75;
+
 const TICK_EVERY = Math.max(0, Number(process.env.VK_TICK_EVERY ?? 60) || 0);
 const ticking = TICK_EVERY > 0 && String(process.env.VK_TICK ?? "1") !== "0";
 let lastTick = 0;
@@ -174,12 +235,15 @@ async function tick(force = false) {
     if (out?.ok === false && out.code !== "build_mismatch") console.error(`ВК: будильник — ${out.code ?? "без ответа"}`);
   } catch (error) { console.error(`ВК: будильник не сработал — ${error.message}`); }
 }
-if (ticking) console.log(`ВК: будильник — раз в ${TICK_EVERY} с (VK_TICK=0 выключает).`);
-else console.log("ВК: будильника нет (VK_TICK=0 или VK_TICK_EVERY=0): просыпаюсь только от сообщений.");
+// Что бот делает сам и что из этого выключали (0.73.0: владелец спросил «что за VK_TICK=0?» — значит, строка в
+// `~/.heart.env` должна объясняться при запуске, а не искаться в документации).
+if (mode !== "check") for (const note of vkNotes({ env: process.env, have: filesHaveKeys() })) console.log(`ВК: ${note}`);
 
 for (;;) {
   // Пока очередь ждёт события до двадцати пяти секунд, часы проверяются до и после ожидания: напоминание не
   // опаздывает на весь срок Long Poll.
+  // Новый коммит или сборка — выходим до опроса очереди: телефон поднимет бота заново уже на новых файлах.
+  if (followBuild("перед ударом")) { db.close(); process.exit(RESTART_CODE); }
   await tick();
   const updates = await once().catch((error) => { console.error(`ВК: очередь не прочитана — ${error.message}`); return []; });
   await take(updates);
@@ -188,4 +252,5 @@ for (;;) {
   // после пачки `once()` и так ждёт следующего события до двадцати пяти секунд, и лишние 300 мс были платой ни за что
   // (0.72.18: владелец заметил, что бот отвечает «слегка с задержкой»).
   if (!updates.length) await new Promise(done => setTimeout(done, 300));
+  if (followBuild("после ответа")) { db.close(); process.exit(RESTART_CODE); }
 }

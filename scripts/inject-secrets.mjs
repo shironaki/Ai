@@ -87,10 +87,31 @@ if (extra.door && !/^-100\d{5,15}:[\x21-\x7e]{32,}$/u.test(extra.door)) {
 }
 
 let text = readFileSync(file, "utf8");
+// Ключ перехода (0.75.0): строка 32+ знака, общая с файлом телефона. Без неё паспорт не собрать, и это честно
+// сказано человеку — поэтому здесь только предупреждение, а не отказ публикации.
+let handoffKey = String(process.env.HANDOFF_KEY ?? "").trim();
+if (handoffKey && !/^[\x21-\x7e]{32,200}$/u.test(handoffKey)) {
+  warn("HANDOFF_KEY does not look like a key (32+ printable characters without spaces): the transfer between VK and Telegram stays closed.");
+  handoffKey = "";
+}
+if (!handoffKey) warn("HANDOFF_KEY is empty: the transfer between VK and Telegram stays closed (the heart says so in words).");
+
+// Короткое имя ВК (0.75.1): не секрет, но облако не читает файл телефона. Мусор молча не ставим — иначе ссылка
+// «напиши мне в ВК» поведёт в никуда.
+// 0.75.2: принимается и адрес целиком (https://vk.ru/angelfredoom) — имя берётся из хвоста, как в `vkScreen`.
+const rawScreen = String(process.env.VK_SCREEN ?? "").trim();
+let vkScreen = rawScreen.replace(/^https?:\/\//u, "").replace(/^(?:www\.|m\.)?vk\.(?:ru|com)\/?/iu, "").replace(/[?#].*$/u, "").replace(/\/+$/u, "").replace(/^@/u, "");
+if (vkScreen && !/^[A-Za-z0-9._]{3,64}$/u.test(vkScreen)) {
+  warn("VK_SCREEN does not look like a short community name (letters, digits, dot, underscore): the VK link stays off.");
+  vkScreen = "";
+}
+
 const slots = [
   [/export const AI_API_KEY = .*;/u, `export const AI_API_KEY = ${JSON.stringify(key)};`],
   [/export const OWNER_TG_ID = .*;/u, `export const OWNER_TG_ID = ${JSON.stringify(owner)};`],
   [/export const AI_EXTRA_KEYS = .*;/u, `export const AI_EXTRA_KEYS = ${JSON.stringify(extra)};`],
+  [/export const HANDOFF_KEY = .*;/u, `export const HANDOFF_KEY = ${JSON.stringify(handoffKey)};`],
+  [/export const VK_SCREEN = .*;/u, `export const VK_SCREEN = ${JSON.stringify(vkScreen)};`],
 ];
 for (const [pattern, line] of slots) {
   if (!pattern.test(text)) {

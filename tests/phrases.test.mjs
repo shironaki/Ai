@@ -386,7 +386,9 @@ test("словарь 0.33.0: знания наизусть — меры, кал�
   // А просьба остаётся просьбой: ID, погода, картинка.
   assert.match(await said("мой ид"), /Номер \(ID\): 5/u);
   assert.match(await said("ид"), /Номер \(ID\): 5/u);
-  assert.match(await said("покажи профиль"), /этим занимается Юи/u);
+  // 0.73.0: профиль — не её умение, и в отказе больше нет чужого имени: человек читал «этим занимается Юи» как
+  // «здесь меня урезали». Вместо этого — что у неё есть.
+  assert.match(await said("покажи профиль"), /не входит в мои умения/u);
   const { FACT_QUESTION } = await import("../tgcloud/lib/heart.js");
   for (const asked of ["ид", "мой ид", "какой у меня id", "покажи мой ид, пожалуйста", "моя роль", "уровень"]) assert.ok(FACT_QUESTION.test(asked), asked);
   for (const greeting of ["ид мубарак", "Ид мубарак!", "ид саид", "Ид аль-Фитр уже скоро", "ид уль-адха", "Ид Фитр"]) assert.ok(!FACT_QUESTION.test(greeting), greeting);

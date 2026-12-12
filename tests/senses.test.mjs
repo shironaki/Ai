@@ -69,6 +69,24 @@ test("ссылки: открываются только обычные сайт�
     "http://[::1]/", "http://intranet/", "http://db.internal/", "http://user:pass@example.org/", "https://example.org:22/", "http://2130706433/", "javascript:alert(1)", "http://0x7f.1/"]) {
     assert.equal(safeUrl(bad), "", bad);
   }
+  // 0.75.1, уязвимость: имя снаружи — адрес внутри. `127.0.0.1.nip.io` открывается на 127.0.0.1, а `2130706433` —
+  // это тот же 127.0.0.1 числом. Просьба «прочитай ссылку» не должна превращаться в запрос внутрь облака.
+  for (const trick of ["http://127.0.0.1.nip.io/", "http://169.254.169.254.nip.io/latest/meta-data", "http://10.0.0.1.xip.io/",
+    "http://127.0.0.1.sslip.io/", "http://foo.127.0.0.1.nip.io/", "http://localtest.me/", "http://lvh.me/", "http://vcap.me/",
+    "http://127.0.0.1.traefik.me/", "http://2130706433.example.com/"]) {
+    assert.equal(safeUrl(trick), "", trick);
+  }
+  // 0.75.4, уязвимость: имя с юникод-цифрами. Браузер приводит `①②⑦.0.0.1` к `127.0.0.1` (проверено через
+  // `new URL(...).hostname`), а проверка видела в этом «буквы и цифры» — и пропускала. Закрыто приведением к NFKC.
+  for (const unicode of ["http://①②⑦.0.0.1/", "http://１２７.０.０.１/", "http://127。0。0。1/", "http://ｌｏｃａｌｈｏｓｔ/", "http://169.254.169.254。nip。io/"]) {
+    assert.equal(safeUrl(unicode), "", unicode);
+  }
+  assert.equal(new URL("http://①②⑦.0.0.1/").hostname, "127.0.0.1", "браузер и правда видит здесь 127.0.0.1 — дыра была настоящей");
+  // Обычные имена с цифрами — по-прежнему открываются: закрыли ход внутрь, а не всё с цифрой.
+  for (const good of ["https://lenta.ru/news", "https://3dnews.ru/", "https://123.ru/", "https://1920.in/",
+    "https://1.2.3.4.example.com/x", "https://ru.wikipedia.org/wiki/Москва", "https://xn--80ak6aa92e.com/"]) {
+    assert.equal(safeUrl(good), good, good);
+  }
   assert.equal(findUrl("глянь https://example.org/статья?id=5, пожалуйста."), "https://example.org/статья?id=5");
   assert.equal(findUrl("вот www.example.org/a)."), "https://www.example.org/a");
   assert.equal(findUrl("без ссылки"), "");
@@ -127,6 +145,40 @@ test("голосовое в личке — обычная реплика: рас
   assert.match(body, new RegExp(`name="model"\\r\\n\\r\\n${HEARING_MODEL}\\r\\n`, "u"));
   assert.match(body, /name="file"; filename="voice\.ogg"\r\nContent-Type: audio\/ogg\r\n\r\nOggS/u);
   assert.equal((await h.reminders.list(5)).length, 1);
+});
+
+test("0.75.4: «отвечай голосом» — голосовое на каждое сообщение, а «на голос» — только в ответ на голосовое", async () => {
+  // Владелец: «А возможно сделать, чтоб она отвечала на некоторые сообщения своим голосом?» Голос тот же — озвучка;
+  // разница в том, когда она звучит.
+  const mp3 = new Uint8Array(4096); mp3[0] = 0xff; mp3[1] = 0xf3;
+  const audio = { ok: true, status: 200, text: async () => "", arrayBuffer: async () => mp3.buffer.slice(0) };
+  reset();
+  let h = heart();
+  source(/translate_tts/u, audio);
+  // По умолчанию — как было: на обычный текст голоса нет.
+  await h.onMessage(message("привет", { id: OWNER }), KEY);
+  assert.equal(calls("sendVoice").length, 0, "по умолчанию голос — только на голосовое");
+  // Попросил голос — и голос звучит на каждое сообщение, следом за текстом.
+  await h.onMessage(message("отвечай голосом", { id: OWNER }), KEY);
+  await h.onMessage(message("как дела", { id: OWNER }), KEY);
+  assert.equal(calls("sendVoice").length, 1, "«отвечай голосом» — голос на обычное сообщение");
+  assert.ok(last(OWNER).length > 0, "текст тоже на месте: голос — вдобавок, не вместо");
+  // «Что нового» — её собственный ответ о сборке; голосовать его незачем, и это не ошибка: смотрим на обычный ответ.
+  await h.onMessage(message("как настроение", { id: OWNER }), KEY);
+  assert.equal(calls("sendVoice").length, 2, "и на следующее — тоже");
+  // Вернул прежнее поведение — голос снова только на голосовое.
+  await h.onMessage(message("отвечай голосом на голос", { id: OWNER }), KEY);
+  const before = calls("sendVoice").length;
+  await h.onMessage(message("и ещё раз", { id: OWNER }), KEY);
+  assert.equal(calls("sendVoice").length, before, "«на голос» — обычный текст без голоса");
+  // Выключил совсем — и на голосовое не отвечает голосом.
+  await h.onMessage(message("не отвечай голосом", { id: OWNER }), KEY);
+  const quiet = calls("sendVoice").length;
+  file(OGG);
+  sdk().fetchQueue.push(heard("Привет"));
+  // Настройка личная: и голосовое — от того же человека, что сказал «не отвечай голосом».
+  await h.onMessage(message(null, { id: OWNER, extra: voice() }), KEY);
+  assert.equal(calls("sendVoice").length, quiet, "«не отвечай голосом» — молчит и на голосовое");
 });
 
 test("голосовое-разговор: модель получает слова человека и знает, что это расшифровка", async () => {
@@ -422,7 +474,9 @@ test("0.69.0: голосом — на голос: на голосовое в л�
   await h.onMessage(message(null, { extra: voice() }), KEY);
   assert.equal(voices().length, 2);
   await h.onMessage(message("Отвечай голосом!"), KEY);
-  assert.match(last(), /^Хорошо: на голосовое отвечу и голосом\. Голос там готовый, не мой/u);
+  // 0.75.4: «отвечай голосом» стало сильнее — голос на каждое сообщение; прежнее «только на голосовое» —
+  // словами «отвечай голосом на голос».
+  assert.match(last(), /^Хорошо: теперь на каждое сообщение — текст и следом голосовое\. Голос там готовый, не мой/u);
   sdk().fetchQueue.push(heard("Как дела"), says("Хорошо."));
   await h.onMessage(message(null, { extra: voice() }), KEY);
   assert.equal(voices().length, 3);

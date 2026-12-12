@@ -1,15 +1,15 @@
 import { CONFIG } from "./config.js";
-import { AI_API_KEY, OWNER_TG_ID as OWNER_FROM_SECRET, AI_EXTRA_KEYS } from "./secrets.js";
+import { AI_API_KEY, OWNER_TG_ID as OWNER_FROM_SECRET, AI_EXTRA_KEYS, HANDOFF_KEY, VK_SCREEN as VK_SCREEN_FROM_SECRET } from "./secrets.js";
 import { createAiService, DEFAULT_AI_BASE_URL, describeProviderFailure } from "./ai-service.js";
 import { buildCharacterProfile, promptTier } from "./ai-character.js";
 import { createDialoguePolicy, stageOf, STAGES } from "./dialogue-policy.js";
 import { createHeartStore } from "./store.js";
 import { createAbilities, matchPhrase, BUS_PREFIX } from "./abilities.js";
-import { createDoor } from "./bridge.js";
+import { createDoor, sealHandoff, openHandoff, handoffKey } from "./bridge.js";
 import { createEvents } from "./events.js";
 import { describeSister, missingAbilityText, plural } from "./sibling.js";
 import { createNotices } from "./notices.js";
-import { createPersonal, addressRequest, introRequest, addressDrop, lengthRequest, formRequest, nameReply, nameQuestion, ASKS_NAME } from "./personal.js";
+import { createPersonal, addressRequest, introRequest, addressDrop, lengthRequest, formRequest, nameReply, nameQuestion, ASKS_NAME, createPerson, genderSaid, genderFixed, genderQuestion, genderWord, GENDER_OFF, platformSaid, vkIdSaid, linkPerson, readLink as readLinkOf, handoffAsk, handoffIn, handoffCard, takeHandoff } from "./personal.js";
 import { createMemory } from "./memory.js";
 import { parseIntent, normalize, ABILITY_OF, INTENTS } from "./intents.js";
 import { parseSkillAsk, findSkill, shown as skillShown, skillsList, skillText } from "./skills.js";
@@ -74,6 +74,7 @@ import { createRoom, parseRoom, catFits, itemsFor, feastsOf, lootOf, herKey, cat
   skyOfCode, randomSky, sceneLook, nominative, CAT_STILL, HER_CALM, FRESH_MS as ROOM_FRESH_MS, readingNow, musicNow, MUSIC_MS, lightAt, windowTag, WEARS as ROOM_WEARS, wearNow, BREWS, brewOf, QUIET_MS, quietLeft,
   READ_MS, TEA_WARM_MS, EPISODES, dayPlan, stageAt, stepAt, dressFor, CAT_STEP_MS, airNow, WOKE_MS, wokeNow, BED_SPAN, bedMinute } from "./room.js";
 import { createRoomDoor } from "./roomdoor.js";
+import { vkChatLink } from "./vk.js";
 import { detectFact, selfStatement, factTag, offerText, OFFER_KEY, OFFER_TTL_MS } from "./offers.js";
 import { createTaught, parseTeach, beforeOf, clearsShownList } from "./taught.js";
 import { clean as cleanPhrase } from "./catalogue.js";
@@ -141,10 +142,17 @@ export function rightsFrames(facts = null) {
  * С 0.21.0 сердце говорит о новой сборке само — первым же сообщением; с 0.22.0
  * — сразу после публикации, не дожидаясь, пока ей кто-нибудь напишет.
  */
-export const BUILD = "0.72.19";
+export const BUILD = "0.75.4";
 
 /** Что изменилось в этой сборке — словами для владельца, не списком коммитов. */
 export const RELEASE_NOTES = Object.freeze([
+  "0.75.4 — имя приведено в порядок: в коде, тестах и документах теперь всюду angelfredoom, старое имя сообщества я больше не называю; и в телефоне строку VK_SCREEN можно вписать адресом целиком. Про голос — да, теперь могу отвечать своим голосом: скажите «отвечай голосом» — на каждое сообщение будет текст и следом голосовое, «отвечай голосом на голос» — только когда вы пришлёте голосовое, «не отвечай голосом» — выключаю; ответ на саму команду не озвучиваю. И ещё одна дыра закрыта: ссылка с юникод-цифрами «①②⑦.0.0.1» открывалась как 127.0.0.1 — внутрь облака, — теперь такой адрес не читаю. Словарь пополнила работой и усталостью: «взяли на работу», «устал на работе» и ещё десятки оборотов — тем стало тысяча пятьдесят одна",
+  "0.75.3 — адрес ВК теперь настоящий: вы дали его сами, и я называю https://vk.ru/angelfredoom, а не выдуманное имя; если впишете адрес целиком, имя возьму из него. И поворот головы теперь у всех поз, где он есть в куртке, — двадцать четыре: к прежним добавились обида, ревность, танец с лентой и сон — во сне я поднимаю лицо, но не просыпаюсь",
+  "0.75.2 — про голос вы правы: он нашёлся здесь, и я переписала им свои реплики — здороваюсь, благодарю за чай и подарок, зову Байта по-прежнему своим голосом, с той же высотой и мягкостью, но отзвук другой: чистые записи, без старых заминок. И поворот головы больше не только в одиннадцати позах: у меня в куртке он теперь и когда я стою с гирляндой, с ленточкой и когда зеваю, — всего семнадцать поворотов. Новых нарядов не делала: не просили",
+  "0.75.1 — три ваших просьбы разом. Про ссылки: спросите «где ты ещё есть», «ты есть в ВК?», «дай ссылку» — дам адрес, по которому я жду и в Telegram, и в ВК, одной кнопкой; короткое имя сообщества берётся из строки VK_SCREEN в файле телефона, а в облаке — из такого же секрета. Про будильник в ВК: он больше не засыпает после каждой правки — события и напоминания приходят сами, как в Telegram, а не после первого сообщения от вас. Про словарь: я понимаю опечатку в одну гласную — «привят», «превет», «добрае утро», даже «карова»; а «погода» остаётся погодой и не превращается в «погоди». И две дыры закрыты: ссылка, которая открывается на внутреннем адресе облака («127.0.0.1.nip.io»), больше не читается, а короткое имя ВК проверяется по виду и до сердца, и в боте",
+  "0.75.0 — переход между ВК и Telegram: вы остаётесь одним человеком, и я помню вас на обоих входах. Скажите «дай паспорт» («перейду в ВК») — соберу строку AI-HANDOFF1 с тем, что вы о себе рассказывали: имя, город, пол, обращение, первый день и заметки. Перенесите её сами: скопируйте в разговор на другой площадке или нажмите «Поделиться»; там скажите «прими паспорт» — приму и назову, что взяла, своё сказанное уже там не затру. Чужой, поддельный и старый паспорт не откроется, живёт он неделю. Переписку и шутки между площадками не переношу: у каждой свой разговор",
+  "0.74.0 — про микрофон в комнате теперь понятно: я спрашиваю разрешение один раз и тем же касанием записываю — раньше телефон спрашивал дважды, и вторая дорожка молчала, а я говорила «микрофон молчит» сразу после «Разрешить». Запись начинается сразу, без паузы, — первое слово больше не теряется. Вибрация стала тише: касание, а не удар. Новые вещи в комнате приходят чаще — на 3, 7, 12, 18, 25-й день знакомства, а не раз в две недели; и если запись о первом дне терялась, я считаю дни по следам, а не начинаю знакомство заново. На «где я живу» отвечаю городом, который вы мне назвали, — раньше отдавала вопрос модели. Внизу комнаты у вас, хозяин, появилось меню проверки — нажмите и держите строку «страница N»: там сборка, микрофон, звук и журнал. И латинскую фразу теперь можно выучить без кавычек и двоеточия: «на kandey sen отвечай привет» — запоминаю сразу",
+  "0.73.0 — письмо 91 по частям: в комнате голос стал кнопкой-микрофоном, которая не спрашивает разрешение каждый раз и слышит сказанное прямо сейчас; Байт залез в коробку; ВК сам берёт новую сборку и не просит перезапуска; в ВК и в Telegram вы у меня один человек, а не два, — стоит сказать «это я из ВК»; о сестре в знакомстве и отказах больше ни слова: там, где считала нужным сказать «работаю одна», я говорю, что умею сама. И пол: если вы его назвали — обращаюсь как надо, а не спрашиваю об этом отдельной анкетой",
   "0.72.19 — теперь я моргаю во всех нарядах: веки там же, где в куртке, свитере и пижаме, — в худи и у «на ковре»; лицо у меня во всех нарядах одно, я это проверила глазами на снимках. И в ВК приходит будильник: напоминание настигает меня по часам, даже если вы молчите, — раньше я просыпалась только от сообщения. Слов стало больше: в комнате у меня появились новые занятия и настроения — и под каждое своя картинка, а не первая попавшаяся",
   "0.72.18 — в ВК теперь вижу то же, что в Telegram: мозги на месте, краски на месте, ключи из файла доходят — раньше бот отдавал мне урезанные настройки, и я честно писала «мозги: нет» при живом ключе. Про комнату и будильник говорю правду: в ВК их нет, а не «телефон не назвал адрес». И отвечаю быстрее — без лишней паузы после каждого сообщения",
   "0.72.17 — вы вписали ключи ВК в файл на телефоне, а бот их не видел и просил «нужны VK_TOKEN» — это была моя вина: читала только окружение, файл разбирал один phone.sh. Теперь ключи ВК берутся из ~/.heart.env, как всё остальное на телефоне, запуск одной строкой — bash scripts/phone.sh vk, а если чего-то не хватает, я говорю, чего именно, а не прошу вписать заново",
@@ -207,6 +215,12 @@ const PROFILE_AT_KEY = "heart:profile:at";
 const UNHEARD_SHOWN_KEY = "heart:unheard:shown";
 /** Она спросила имя и ждёт ответа: слово человека сразу после вопроса — имя («Айдина», «просто Айдина»). */
 const ASKED_NAME_KEY = (userId) => `heart:askname:${userId}`;
+/**
+ * Она спросила пол — ждём ответа на это сообщение (0.73.0). Тот же приём, что у имени: «Айдина» одним словом
+ * засчитывается, только если это ответ на её вопрос. Здесь то же: «женский», «она», «парень» — ответ, а не новое
+ * слово в разговоре; и «неважно» закрывает вопрос навсегда.
+ */
+const ASKED_GENDER_KEY = (userId) => `heart:askgender:${userId}`;
 /** Ответ модели длиннее — значит, было что рассказать: это вопрос на знание, а не пробел словаря. */
 const UNHEARD_ANSWER_MAX = 300;
 const RUDE = /(?:^|[\s,])(?:дура|тупица|идиотка|заткнись|завались|отвали|ненавижу\s+тебя|ты\s+(?:(?:же|ж|ведь|просто|такая|совсем|реально|вообще|правда)\s+)*(?:тупая|глупая|никч[её]мная|бесполезная|дура|идиотка|бесишь|достала|задолбала)|(?:ты\s+)?меня\s+(?:бесишь|достала|задолбала|раздражаешь)|бесишь(?:\s+меня)?|пош(?:ла|[её]л)\s+(?:ты\s+)?(?:на|в)\s*\S+|пош(?:ла|[её]л)\s+ты|иди\s+(?:ты\s+)?(?:на\s*ху[йи]|на\s*хер|на\s*фиг|в\s+жопу|в\s+задницу)|шлюха|сучка|мразь|сдохни|ты\s+(?:(?:же|ж|ведь|просто|такая|совсем|реально|вообще|правда)\s+)*(?:сука|тварь|дебилка|уродина|чмо))(?=$|[\s,.!?])/iu;
@@ -260,7 +274,7 @@ function senseOf(message = {}) {
 
 const MEDIA_WORD = Object.freeze({ photo: "фото", video: "видео", file: "файл", voice: "голосовое", gif: "гифку", sticker: "стикер" });
 
-export function createHeart({ db = null, api = null, fetchImpl = null, InputFile = null, now = () => Date.now(), config = CONFIG, random = Math.random, wall = () => Date.now() } = {}) {
+export function createHeart({ db = null, api = null, fetchImpl = null, InputFile = null, now = () => Date.now(), config = CONFIG, random = Math.random, wall = () => Date.now(), genderAsk = true } = {}) {
   const store = createHeartStore({ db, now });
   // A deployment that predates these keys still gets sensible names, never
   // "undefined" in a sentence addressed to a person.
@@ -424,6 +438,12 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
   });
 
   const personal = createPersonal({ store, now, dayOf });
+  /**
+   * Пол собеседника (0.73.0, сообщение 91): «пусть всеми способами выявит сам, а если не вышло — узнает и будет иметь
+   * в виду при обращении». Модуль хранит факт, сердце решает, когда он понятен: сказал сам, поправил, ответил на
+   * вопрос. Догадок нет — без факта Аи говорит нейтрально (`ai-character.js`).
+   */
+  const person = createPerson({ store, now });
   // Факты, которые человек попросил запомнить словами. Модель их не пишет:
   // «запомни …» — это прямое действие, а не тема для разговора.
   const memory = createMemory({ store, now });
@@ -508,6 +528,16 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
       // Анкета «любимое» — те же правила места: названное в личке при всех не звучит.
       const liked = LIKES ? await tastes.list(userId, { inGroup: !isPrivate }).catch(() => []) : [];
       const lines = [...items, ...liked.map(item => `${item.title}: ${item.value}`)];
+      // Пол — такое же сведение, как «любимое», и с тем же местом: в группе его не называют (0.73.0).
+      const sex = isPrivate ? (await person.read(userId).catch(() => null))?.gender ?? "" : "";
+      if (sex) lines.push(`пол: ${sex === "ж" ? "женский" : "мужской"}`);
+      // Один человек на двух площадках (0.73.0): в ВК она помнит, что он писал и в Telegram, — и наоборот. Это
+      // меняет разговор: «мы уже говорили» должно быть правдой, а не догадкой.
+      const link = isPrivate ? await readLinkOf(store, userId).catch(() => null) : null;
+      // Сказано самим человеком (0.73.0): он и там, и здесь. Номер без нужды не называется, а «мы уже говорили»
+      // говорится только о том, что было в этом разговоре: хранилища площадок разные.
+      if (link?.known && !IN_VK) lines.push(`человек сказал, что пишет и в ВК${link.vk ? ` (страница ${link.vk})` : ""} — не считай его новым, но не выдумывай общий разговор`);
+      if (link?.known && IN_VK) lines.push("человек сказал, что пишет и в Telegram: он не новый, но общий разговор не выдумывай");
       return lines.length ? `Что известно о собеседнике:\n${lines.map(item => `- ${item}`).join("\n")}` : "";
     },
     responseProfile: async ({ userId, chatId = null, isPrivate = true, prompt = "", stateless = false }) => {
@@ -532,6 +562,8 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
         character: owner(userId) && isPrivate ? { adult: true, flirt: "bold" }
           : isPrivate && manner.settings.flirt === true && manner.settings.minor === false ? { adult: true, flirt: "light" } : {},
         formal: manner.formal,
+        // Пол — из факта, не из догадки (0.73.0): без него `buildCharacterProfile` велит говорить нейтрально.
+        gender: stateless ? "" : (await person.read(userId).catch(() => null))?.gender ?? "",
         userText: prompt,
         chatId: chatId ?? "",
         mood: inflight.get(`${chatId}:${userId}`)?.mood ?? "",
@@ -728,8 +760,9 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
       if (turn.isPrivate && sent?.message_id != null && text.length <= 700 && ASKS_NAME.test(text)) {
         await store.set(ASKED_NAME_KEY(turn.actorId), { mid: Number(sent.message_id) + tail.length, at: now() }).catch(() => false);
       }
-      // Голосом — на голос (0.69.0): на голосовое — ещё и голосовое, следом за текстом. Не вышло — остаётся текст.
-      if (turn.heard && !turn.voiced) await voiceBack(turn, aloud).catch(() => false);
+      // Голосом — на голос (0.69.0), а с 0.75.4 — и на всякое слово, если человек попросил «отвечай голосом».
+      // Следом за текстом; не вышло — остаётся текст.
+      if (!turn.voiced && turn.isPrivate === true && (turn.heard || (await voiceSettings(turn)).voiceAloud === true)) await voiceBack(turn, aloud).catch(() => false);
       return { ok: true, text, messageId: sent?.message_id ?? null, parts: 1 + tail.length };
     } catch {
       // Не дошло до человека — это поломка, а не настроение. Владелец узнает
@@ -798,8 +831,21 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
     for (const item of got) { whole.set(item, at); at += item.length; }
     return whole;
   }
+  /**
+   * Настройки голоса — свежие, а не те, что были при входе в ход (0.75.4, найденная ошибка): «не отвечай голосом»
+   * сохранялось, но ответ на это же сообщение ещё шёл со старым `turn.manner` — и голосовое уходило вопреки слову.
+   */
+  async function voiceSettings(turn) {
+    try { return (await personal.settings(turn.actorId)) ?? {}; } catch { return turn.manner?.settings ?? {}; }
+  }
   async function voiceBack(turn, text) {
-    if (turn.dry || !turn.heard || turn.voiced || turn.isPrivate !== true || turn.manner?.settings?.voice === false) return false;
+    // 0.75.4: два режима — и это два разных поля, а не одно. `voice` — звучит ли голос вообще (на голосовое);
+    // `voiceAloud` — голос на каждое сообщение (владелец: «чтоб она отвечала на некоторые сообщения своим голосом?»).
+    // Одно поле на двоих не годится: «отвечай голосом на голос» выключило бы и то, и другое.
+    const settings = await voiceSettings(turn);
+    const always = settings.voiceAloud === true;
+    if (turn.dry || turn.voiced || turn.isPrivate !== true || settings.voice === false) return false;
+    if (!always && !turn.heard) return false;
     if (typeof InputFile !== "function" || !has("sendVoice")) return false;
     const words = speakable(text);
     if (words.length < 2 || words.length > VOICE_BACK_MAX) return false;
@@ -1029,26 +1075,199 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
     }));
   }
 
+  /* ── Переход между площадками (0.75.0) ─────────────────────────────────────────────────────────────────────
+   * Владелец: «делаем переход между ВК и ТГ, и при таком переходе Аи сможет запомнить человека». 0.73.0 помнила
+   * слово («это я из ВК»), но не переносила ничего: имя, город и заметки оставались на той стороне.
+   *
+   * Как устроено, с двух сторон:
+   *
+   *   • Первая площадка собирает **паспорт** — шифрованную строку (`sealHandoff` в `bridge.js`) с тем, что человек
+   *     сам о себе сказал. Ключ у обоих входов один: `HANDOFF_KEY` в файле телефона. Паспорт несёт сам человек:
+   *     «Скопировать» в Telegram или личное сообщение в ВК — способ, который у него уже есть.
+   *   • Вторая площадка принимает паспорт и **привязывает** его: имя, город, пол, «ты/вы», длина ответов, первый
+   *     день знакомства и заметки. Переписка и отношения остаются дома — их не переносят, чтобы не выдумывать
+   *     общий разговор.
+   *   • Кода и второго бота нет намеренно. Код из ВК в Telegram не перейдёт: базы у площадок разные, и Telegram-сердце
+   *     не узнает код, выданный ВК, — пообещать это значило бы обмануть. Переносит сам человек, тем, что у него уже
+   *     есть: «Скопировать» и вставить, или «Поделиться» в Telegram и выбрать диалог с Аи в ВК.
+   *
+   * Отказы — словами, без загадок: нет ключа перехода, паспорт чужой, просрочен, ключи у площадок разные. Ни в
+   * одном отказе нет ни кусочка памяти.
+   */
+  // Ключ перехода: сначала настройки (телефон, файл телефона), потом секрет платформы — облако Telegram не видит
+  // файла телефона, и его экземпляр берёт ключ из GitHub-секрета HANDOFF_KEY.
+  const HANDOFF = handoffKey(config.HANDOFF_KEY ?? "") || handoffKey(HANDOFF_KEY);
+  /** Когда паспорт уже собран в этот разговор: чтобы не печатать его повторно на каждое «дай». */
+  const HANDOFF_SAID_KEY = (id) => `heart:handoff:seen:${id}`;
+  /** Собрать паспорт и вернуть строку или причину словами. Один и тот же сборщик у всех сторон перехода. */
+  async function makeSealed(userId) {
+    if (!HANDOFF) return { ok: false, text: "Ключа перехода у меня нет — паспорт не собрать. Скажите тому, кто ведёт бота: строка HANDOFF_KEY в файле телефона." };
+    const settings = (await personal.settings(userId).catch(() => null)) ?? {};
+    const [first, sex, facts] = await Promise.all([
+      personal.daysWith(userId).catch(() => null),
+      person.read(userId).catch(() => null),
+      memory.list(userId, { inGroup: false }).catch(() => []),
+    ]);
+    const card = { v: 1, ...handoffCard({ settings, gender: sex?.gender ?? "", facts, at: first?.unsure ? 0 : first?.at ?? 0 }) };
+    const sealed = await sealHandoff(HANDOFF, card, now).catch(() => ({ ok: false, code: "crypto_unavailable" }));
+    if (!sealed.ok) {
+      return { ok: false, text: sealed.code === "too_big"
+        ? "Паспорт вышел слишком большим — слишком много заметок. Часть можно отпустить («забудь 2») и попробовать снова."
+        : "Паспорт не собрался: телефон не дал шифровать. Скажите хозяину — это видно в журнале." };
+    }
+    return { ok: true, line: sealed.line };
+  }
+
+  /** Собрать паспорт и отдать строкой — с тем, что с ней делать, словами той стороны, где человек сейчас. */
+  async function makePassport(turn) {
+    if (!store.available) return say(turn, "Память сейчас недоступна — паспорт собрать не из чего. Загляните чуть позже.");
+    const sealed = await makeSealed(turn.actorId);
+    if (!sealed.ok) return say(turn, sealed.text);
+    const to = IN_VK ? "в Telegram" : "в ВК";
+    const sent = await say(turn, [
+      `Паспорт для перехода ${to} — держите:`,
+      "",
+      sealed.line,
+      "",
+      "Скопируйте строку целиком и вставьте её в наш разговор там — или нажмите «Поделиться», выберите меня в списке и отправьте.",
+      "Остальным паспорт не нужен: в нём то, что я о вас знаю. Живёт он неделю.",
+    ].join("\n"), { extra: { disable_web_page_preview: true } });
+    if (sent?.ok) await store.set(HANDOFF_SAID_KEY(turn.actorId), { at: now() }).catch(() => false);
+    return sent;
+  }
+
+  /**
+   * Принять паспорт из разговора: расшифровать, привязать к этому человеку и сказать, что из него взято. Паспорт —
+   * не команда, а его строка: принимается любым сообщением, где она есть, но только в личке — в группе её увидят все,
+   * и чужой паспорт там читать нельзя.
+   */
+  async function takePassport(turn, line) {
+    if (turn.dry) return say(turn, "Разобрала бы это как паспорт перехода — репетиция, ничего не записываю.");
+    if (!turn.isPrivate) return say(turn, "Паспорт разбираю только в личке: в нём то, что о вас знаю.");
+    if (!HANDOFF) return say(turn, "Ключа перехода у меня нет — паспорт не открыть. Скажите тому, кто ведёт бота: строка HANDOFF_KEY в файле телефона.");
+    const opened = await openHandoff(HANDOFF, line, now).catch(() => ({ ok: false, code: "crypto_unavailable" }));
+    if (!opened.ok) {
+      return say(turn, opened.code === "expired"
+        ? "Этот паспорт просрочен: их выдают на неделю. Скажите «дай паспорт» на той стороне — соберу новый."
+        : opened.code === "no_key" || opened.code === "crypto_unavailable"
+          ? "Паспорт не открылся: у меня нет ключа перехода или телефон не дал расшифровать."
+          : "Этот паспорт не от меня или повреждён: подпись не сошлась. Возьмите новый — «дай паспорт» на той стороне.");
+    }
+    const take = await takeHandoff({
+      store, userId: turn.actorId, take: opened, personal, person,
+      addFact: (fact) => memory.add(turn.actorId, fact, { inGroup: false }),
+      now,
+    }).catch(() => ({ ok: false, code: "storage_unavailable" }));
+    if (!take.ok) return say(turn, "Паспорт открылся, а записать не вышло: память сейчас не отвечает. Скажите ещё раз через минуту.");
+    // Слово о связи — то же, что у 0.73.0: один человек, два входа, и спросят об этом один раз.
+    await linkPerson(store, turn.actorId, { platform: IN_VK ? "tg" : "vk" }).catch(() => ({ ok: false }));
+    const card = opened.card;
+    const got = [];
+    if (card.name) got.push(`как ${you(turn, "вас", "тебя")} звать — «${card.name}»`);
+    if (card.city) got.push(`город — ${card.city}`);
+    if (take.facts) got.push(`заметок — ${take.facts}`);
+    if (take.gender) got.push(`пол — ${genderWord(take.gender, { formal: turn.manner?.formal !== false })}`);
+    const lines = [
+      got.length
+        ? `Паспорт принят. Помню: ${got.join("; ")}.`
+        : "Паспорт принят: нового в нём для меня нет — всё это я и так знаю.",
+      Number.isFinite(Number(card.first)) ? "Знакомы мы с того же дня, что и на той стороне, — счетов не сбрасываю." : "",
+      "Дальше всё общее: что скажете здесь, помню и здесь. Переписку между площадками не переношу — только то, что вы сами обо мне сказали.",
+    ].filter(Boolean);
+    pulse.bump("ruled");
+    return say(turn, lines.join("\n"));
+  }
+
+  /**
+   * «Где ты ещё есть?», «есть ли ты в других соцсетях», «дай ссылку на ВК» (0.75.1). Владелец: «она даст ссылку для
+   * перехода к боту в вк». Здесь — только ссылки и одна честная строка про переход: память между входами не
+   * переезжает сама, её несёт паспорт (`дай паспорт`).
+   */
+  /**
+   * Только просьба о ссылках и «где ты есть» — не «где ты живёшь». «Где ты живёшь» — её дом и комната (тема словаря
+   * «где ты живешь»), и отнимать её у словаря нельзя: человек спрашивает про жильё, а не про площадки.
+   */
+  const WHERE_ASK = new RegExp([
+    // «где ты ещё есть», «где тебя найти», «где ещё тебя можно найти», «где ты есть в интернете»
+    "^(?:(?:а|ну|и|аи)[,\\s]+)*(?:а\\s+)?(?:где|в\\s+каких)\\s+(?:(?:ты|вы|аи)\\s+)?(?:ещё|еще)\\s*(?:(?:тебя|вас)\\s+)?(?:можно\\s+)?(?:есть|обитаешь|водишься|бываешь|сидишь|живёшь|найти|искать|найтись)(?:\\s+(?:в|на|во)\\s+[а-яa-z0-9 .]{0,30})?$",
+    "^(?:(?:а|ну|и|аи)[,\\s]+)*(?:а\\s+)?где\\s+(?:(?:ты|вы|аи)\\s+)?(?:есть|бываешь)(?:\\s+(?:в|на)\\s+(?:вк|вконтакте|тг|телеграм[а-я]*|telegram|tg|интернете|сети|соцсетях))?$",
+    "^(?:(?:а|ну|и|аи)[,\\s]+)*(?:а\\s+)?где\\s+(?:(?:тебя|вас)\\s+)?(?:можно\\s+)?(?:найти|искать)(?:\\s+в\\s+(?:вк|телеграм[а-я]*|интернете|сети))?$",
+    // «есть ли ты в ВК», «ты есть в других соцсетях», «у тебя есть телеграм»
+    "^(?:а\\s+)?(?:(?:(?:есть\\s+ли|у\\s+тебя\\s+есть|у\\s+вас\\s+есть)\\s+(?:ты|вы)?\\s*(?:в|на|во)?\\s*|(?:ты|вы)\\s+(?:есть|бываешь)\\s+(?:в|на|во)\\s+)(?:других\\s+)?(?:вк|вконтакте|в\\s?контакте|тг|телеграм[а-я]*|telegram|tg|соцсетях|соцсет|мессенджерах|местах))$",
+    // «дай ссылку», «дай ссылку на ВК», «скинь адрес»
+    "^(?:дай|скинь|пришли|покажи)\\s+(?:мне\\s+)?(?:ссылк[уи]|адрес)(?:\\s+на\\s+(?:вк|вконтакте|тг|телеграм[а-я]*|тебя|себя))?$",
+    // «ссылка на ВК», «ссылки на тебя»
+    "^(?:ссылка|ссылки)\\s+(?:на\\s+)?(?:тебя|вк|вконтакте|тг|телеграм[а-я]*)$",
+  ].join("|"), "iu");
+
+  async function whereAmI(turn, prompt) {
+    const value = String(prompt ?? "").trim().replace(/\s+/gu, " ").replace(/[.!?…]+$/u, "").trim();
+    if (!value || value.length > 90 || !WHERE_ASK.test(value)) return null;
+    const links = [];
+    const self = await whoAmI(turn.dry).catch(() => null);
+    if (self?.username) links.push({ name: "Telegram", url: `https://t.me/${String(self.username).replace(/^@/u, "")}` });
+    // В ВК этот же адрес — «здесь»: человек уже в нём, и «ещё вот где» про него было бы неправдой.
+    const vk = vkChatLink(config.VK_SCREEN || VK_SCREEN_FROM_SECRET);
+    if (vk) links.push({ name: IN_VK ? "ВКонтакте (здесь)" : "ВКонтакте", url: vk });
+    if (turn.dry) return say(turn, "Разобрала бы это как «где ты есть» — репетиция, ссылки не отправляю.");
+    pulse.bump("ruled");
+    if (!links.length) {
+      return say(turn, IN_VK
+        ? "Я здесь — в ВК, в этом разговоре. Ссылку на себя отсюда дать не могу: бот не знает своего короткого имени."
+        : "Я в Telegram — прямо в этом разговоре. В ВК меня можно найти, когда телефон назовёт короткое имя сообщества (строка VK_SCREEN).");
+    }
+    const lines = ["Я здесь и ещё вот где:", ...links.map(item => `• ${item.name}: ${item.url}`), "", "Один человек на двух входах: память с собой не переезжает — её несёт паспорт. Скажите «дай паспорт» — соберу."];
+    const extra = { disable_web_page_preview: true };
+    // Одна ссылка — кнопкой: в ВК и в Telegram нажатие открывает диалог, а не просит скопировать адрес.
+    if (links.length === 1) extra.reply_markup = { inline_keyboard: [[{ text: `Открыть ${links[0].name}`, url: links[0].url }]] };
+    return say(turn, lines.join("\n"), { extra });
+  }
+
+  /** Что человек уже попросил перенести — чтобы второй раз не печатать паспорт в тот же разговор. */
+  async function handoffTold(userId) {
+    const value = await store.get(HANDOFF_SAID_KEY(userId)).catch(() => null);
+    return Boolean(value?.at && now() - Number(value.at) < 10 * 60_000);
+  }
+
   /** Незнакомая команда — это не повод идти к модели и выдумывать ответ. */
   function unknownCommandText(turn) {
     return `${NAME}: такой команды у меня нет — я понимаю слова, а не команды. ${you(turn, "Спросите", "Спроси")} «что ты умеешь».`;
   }
 
   async function greeting(turn) {
+    // Пришли с другой площадки — она это помнит и говорит (0.73.0): «узнаю вас» должно быть правдой, а не приёмом.
+    const linked = turn.isPrivate && !turn.dry ? await readLinkOf(store, turn.actorId).catch(() => null) : null;
     const lines = [
       `${NAME}. Я рядом.`,
+      linked?.known
+        ? (IN_VK
+          ? "Вы говорили, что пишете мне и в Telegram. Помню это и второй раз не спрашиваю."
+          : `Вы говорили, что пишете мне и в ВК${linked.vk ? ` — страница ${linked.vk}` : ""}. Второй раз не спрашиваю.`)
+        : "",
       "",
       "Пишите как есть — без команд. Могу поговорить, запомнить, что вам важно, и учусь на поправках.",
-      abilities.open()
-        ? `Профиль, наказания и игры умеет ${SISTER} — попросите её словами.`
-        : "",
+      // 0.73.0: о сестре в знакомстве — ни слова. Человеку на входе важно, что умеет она сама.
+      "",
     ].filter(Boolean);
     // О режиме общения говорится здесь, при знакомстве: сама с этим вопросом она потом не приходит.
     if (MANNERS) {
       const current = accentInfo(accentOf(turn.manner?.settings, { owner: owner(turn.actorId) })).title;
       lines.push("", `Сейчас мой режим общения — ${current}. Не ${you(turn, "хотите", "хочешь")} ли его изменить? ${you(turn, "Спросите", "Спроси")} «какие есть режимы» — покажу.`);
     }
+    // Пол (0.73.0): не знает и ещё не спрашивала — один вопрос последней строкой знакомства, тем же сообщением.
+    // Не отдельным: два сообщения подряд на входе — уже анкета. Спрашивается один раз; «неважно» закрывает
+    // навсегда; сказанное раньше («я девушка») — тоже ответ, и тогда вопроса нет.
+    let askedGender = false;
+    if (genderAsk && turn.isPrivate && !turn.dry && store.available && !owner(turn.actorId)) {
+      try { askedGender = await person.shouldAsk(turn.actorId); } catch { askedGender = false; }
+      if (askedGender) lines.push("", genderQuestion({ formal: turn.manner?.formal !== false }));
+    }
     const sent = await say(turn, lines.join("\n"));
+    if (askedGender && sent?.ok && Number.isInteger(sent.messageId)) {
+      // Номер последнего сообщения знакомства: ответ засчитывается только следующим сообщением (`ASKED_GENDER_KEY`).
+      await person.markAsked(turn.actorId).catch(() => null);
+      await store.set(ASKED_GENDER_KEY(turn.actorId), { mid: sent.messageId + Math.max(0, (sent.parts ?? 1) - 1), at: now() }).catch(() => false);
+    }
     // «Да», «хочу», «какие?» следом — и она покажет выбор. Только в личке (в группе «да» — чужое
     // слово) и только самым следующим сообщением: номер приветствия запоминается, и «да» через
     // реплику — уже ответ на что-то другое.
@@ -1075,8 +1294,8 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
    * — настоящий вопрос сестре: «открыт» — это настройка, «ответила» — факт.
    */
   async function bridgeLine({ live = null } = {}) {
-    if (IN_VK) return "только в Telegram: мост живёт в телеграмном канале, из ВК его не слышно — здесь работаю одна";
-    if (!abilities.open()) return "мост закрыт — работаю одна";
+    if (IN_VK) return "в ВК только разговор: способности живут в Telegram";
+    if (!abilities.open()) return "мост закрыт — способностей нет: разговор, память, рисунки и комнату веду сама";
     const health = await abilities.health().catch(() => ({ silent: false }));
     if (health.silent) return `мост открыт, но ${SISTER} молчит — не жду её до ${clock(health.until)}`;
     if (live) {
@@ -1646,15 +1865,25 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
           : "Не запомнилось: хранилище не отвечает.");
       }
       case "no_voice": {
-        const saved = await personal.save(actorId, { voice: false }).catch(() => ({ ok: false }));
+        turn.voiced = true;
+        const saved = await personal.save(actorId, { voice: false, voiceAloud: false }).catch(() => ({ ok: false }));
         return say(turn, saved?.ok
           ? `Хорошо, на голосовые отвечаю только текстом. ${you(turn, "Передумаете — скажите", "Передумаешь — скажи")} «отвечай голосом».`
           : "Не запомнилось: хранилище не отвечает.");
       }
       case "yes_voice": {
-        const saved = await personal.save(actorId, { voice: true }).catch(() => ({ ok: false }));
+        // Сама команда голосом не озвучивается (0.75.4): иначе включение голоса начиналось бы с голосового.
+        turn.voiced = true;
+        const saved = await personal.save(actorId, { voice: true, voiceAloud: true }).catch(() => ({ ok: false }));
         return say(turn, saved?.ok
-          ? `Хорошо: на голосовое отвечу и голосом. Голос там готовый, не мой, — своим я говорю только в комнате. ${you(turn, "Не понравится — скажите", "Не понравится — скажи")} «не отвечай голосом».`
+          ? `Хорошо: теперь на каждое сообщение — текст и следом голосовое. Голос там готовый, не мой, — своим я говорю только в комнате. ${you(turn, "Не понравится — скажите", "Не понравится — скажи")} «не отвечай голосом»; а если голосовое нужно только в ответ на голосовое — «отвечай голосом на голос».`
+          : "Не запомнилось: хранилище не отвечает.");
+      }
+      case "voice_reply_on_voice": {
+        turn.voiced = true;
+        const saved = await personal.save(actorId, { voice: true, voiceAloud: false }).catch(() => ({ ok: false }));
+        return say(turn, saved?.ok
+          ? `Хорошо: голосом отвечу только на голосовое, остальное — текстом. ${you(turn, "Передумаете — скажите", "Передумаешь — скажи")} «отвечай голосом», чтобы голос звучал всегда.`
           : "Не запомнилось: хранилище не отвечает.");
       }
       case "say_voice":
@@ -1778,9 +2007,9 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
         // не подменяет её решение даже из лучших побуждений.
         if (owner(actorId)) {
           // Хозяину не отказывают — но и не обещают того, чего нет в руках.
-          return say(turn, `${turn.isPrivate ? "Слушаюсь, хозяин, — но" : "Я бы выполнила, но"} рук для этого у меня нет: баны, роли и деньги исполняет ${SISTER}. ${abilities.open() ? "Скажите это ей напрямую." : "Она пока не подключена."}`);
+          return say(turn, `${turn.isPrivate ? "Слушаюсь, хозяин, — но" : "Я бы выполнила, но"} рук для этого у меня нет: баны, роли и деньги ведутся не мной. ${abilities.open() ? `Скажите это ${SISTER} напрямую.` : ""}`.trim());
         }
-        return say(turn, `${NAME}: это не моё. Наказания, роли и деньги ведёт ${SISTER} — и только по правилам чата. Я не буду ни банить, ни обещать за неё.`);
+        return say(turn, `${NAME}: это не моё. Наказания, роли и деньги ведутся не мной — и только по правилам чата. Я не буду ни банить, ни обещать за другого.`);
       }
       default:
         return null;
@@ -4572,7 +4801,13 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
       if (/^[—–-]+$/u.test(words) || echoes(row.text, words) || STOCK_ANSWER.test(words)) { skipped += 1; continue; }
       items.push({ when: row.text, say: words });
     }
-    if (!items.length && skipped) return say(turn, "Годных ответов не вышло: эти реплики модель и сама не поняла. Научить можно словами — на «фраза» отвечай «ответ»; очистить список — «забудь непонятное».");
+    // Модель не поняла ни одной — это не тупик, а совет: назвать фразу, готовый образец и что делать дальше (0.74.0).
+    // 08.12.2026 владелец получил на этом месте «Годных ответов не вышло» — и на этом всё: что писать дальше, из
+    // ответа не следовало. Теперь в ответе — его же фраза из списка и готовая строка, которую остаётся дополнить.
+    if (!items.length && skipped) {
+      const first = rows[0]?.text ?? "";
+      return say(turn, `Годных ответов не вышло: ${rows.length === 1 ? "эту реплику" : "эти реплики"} модель и сама не поняла — обрывок или чужой язык. Научить можно так: напишите «на «${first}» отвечай «…»» — и дальше на неё отвечаю без модели. А пока такой вопрос уходит модели, и она отвечает как умеет. Очистить список — «забудь непонятное»; что было перед фразой — «разбор 2».`);
+    }
     if (!items.length) return say(turn, "Модель ответила не по форме — предложить нечего. Попробуйте ещё раз чуть позже.");
     if (!await store.set(PROPOSED_KEY, { items, at: now() }).catch(() => false)) return say(turn, "Не запомнилось: хранилище не отвечает.");
     await store.set(UNHEARD_SHOWN_KEY, { at: now() }).catch(() => false);
@@ -7626,7 +7861,10 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
   async function roomHeard(turn, clip) {
     const seconds = Math.max(1, Math.min(MAX_VOICE_SECONDS, Math.round(Number(clip?.seconds) || 1)));
     const type = String(clip?.type ?? "");
-    const kind = { "audio/webm": "webm", "audio/ogg": "ogg", "audio/mp4": "m4a", "audio/mpeg": "mp3", "audio/wav": "wav" }[type.split(";")[0]] ?? "webm";
+    // Телефон присылает `audio/webm;codecs=opus`, иногда — пустую строку (старый WebView): тогда это webm, и в поле
+    // `type` у провайдера тоже должно стоять имя, а не пустота — с пустым `Content-Type` слух отказывает целиком.
+    const bare = String(type.split(";")[0] ?? "").trim();
+    const kind = { "audio/webm": "webm", "audio/ogg": "ogg", "audio/mp4": "m4a", "audio/mpeg": "mp3", "audio/wav": "wav" }[bare] ?? "webm";
     const bytes = fromBase64(clip?.audio);
     if (!bytes.length) return { ok: false, code: "download_failed" };
     if (bytes.length > MAX_FILE_BYTES) return { ok: false, code: "too_big" };
@@ -7635,7 +7873,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
     const mine = owner(turn.actorId);
     const used = mine ? 0 : Number((await store.get(quotaKey).catch(() => null))?.s) || 0;
     if (!mine && used + seconds > HEAR_DAILY) return { ok: false, code: "quota" };
-    const heard = await senses.hearBytes(bytes, { apiKey: await resolveKey(turn.ctx), filename: `room.${kind}`, type: type.split(";")[0] });
+    const heard = await senses.hearBytes(bytes, { apiKey: await resolveKey(turn.ctx), filename: `room.${kind}`, type: bare || `audio/${kind === "m4a" ? "mp4" : kind}` });
     if (!heard.ok) {
       await senseFault("hearing", heard);
       return heard;
@@ -7707,6 +7945,25 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
   const selfReports = config.SELF_REPORTS !== false;
   /** Сколько свежих заметок о сборках идёт в «я обновилась»: самопроверка важнее архива (0.72.13). */
   const NOTES_IN_MESSAGE = 6;
+  /**
+   * Заметки важнее идут первыми, когда их больше шести (0.75.0). Граница у Telegram — 3900 знаков на сообщение, и
+   * «я обновилась» уходит одним куском: с шапкой в три с половиной тысячи самопроверка («Комната», «Будильник»)
+   * уезжала во второе сообщение, которого часть проб не видит, а владелец читает как «не проверилось». Поэтому в
+   * заметки идут короткие: полные остаются в docs/JOURNAL.md и в «что нового».
+   */
+  const NOTES_BUDGET = 2200;
+  const shortNotes = (count) => {
+    const picked = [];
+    let size = 0;
+    for (const note of RELEASE_NOTES) {
+      if (picked.length >= count) break;
+      // Первая заметка — всегда: это то, что изменилось в этой сборке. Дальше — пока хватает места.
+      if (picked.length && size + note.length > NOTES_BUDGET) break;
+      picked.push(note);
+      size += note.length;
+    }
+    return picked;
+  };
 
   async function wake(ctx, { announce = true } = {}) {
     // Хранилище — первое, что ломается молча: бот отвечает, но не помнит.
@@ -7754,7 +8011,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
     // Заметки о сборках растут с каждой сборкой, а самопроверка — важнее их: короткий текст доходил одной частью, а
     // с двадцатью двумя заметками шапка занимала 3483 знака из 3900, и «Комната» с «Будильником» уезжали во вторую
     // часть, которую часть проверок не видела. Показываются свежие заметки: старые — в журнале.
-    const fresh = RELEASE_NOTES.slice(0, NOTES_IN_MESSAGE);
+    const fresh = shortNotes(NOTES_IN_MESSAGE);
     const lines = [
       seen.value?.build ? `🤍 Хозяин, я обновилась: ${seen.value.build} → ${BUILD}.` : `🤍 Хозяин, я обновилась: теперь сборка ${BUILD}.`,
       "",
@@ -7831,7 +8088,8 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
           : !live.about.trim() && !live.text.trim() ? "В Telegram сейчас пусто: ни строки «О себе», ни описания. Поставить — «оформи профиль»."
             : "В Telegram сейчас стоит другое. Поставить эти слова — «оформи профиль».";
       // Спросили «покажи профиль», а сестра недоступна: её дело — карточки людей, свой профиль Аи показывает сама.
-      const head = wish.instead ? `Карточки людей ведёт ${SISTER} — здесь её сейчас нет. А мой профиль — вот.\n\n` : "";
+      // 0.73.0: «её здесь нет» — про другого. Человек спросил свой профиль — вот он; а карточки людей не наши.
+      const head = wish.instead ? "Мой профиль — вот. Карточки людей ведёт не эта комната.\n\n" : "";
       return say(turn, `${head}${texts}\n\n${stands} ${picture}`);
     }
     if (!has("setMyDescription") || !has("setMyShortDescription")) {
@@ -7991,7 +8249,12 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
     if (!store.available) return { ok: false, code: "no_storage", build: BUILD };
     const deployed = ctx?.deployed === true;
     const seen = await store.get("heart:build").catch(() => null);
-    if (!deployed && seen?.build && seen.build !== BUILD) return { ok: false, code: "build_mismatch", build: BUILD, published: seen.build };
+    // Чужая сборка — не трогаем память платформы (0.75.1): в Telegram тик идёт с телефона, и код в рабочей копии
+    // может быть новее опубликованного. Но у ВК память СВОЯ, на телефоне (`~/.heart-vk.db`), и опубликованной сборки
+    // там нет вовсе: `heart:build` — это то, что записало это же сердце в прошлый раз. Раньше после каждой правки
+    // бот в ВК молчал до первого сообщения человека: тик упирался в «build_mismatch», а бот не считал это новостью
+    // (`scripts/vk-bot.mjs`). Своя память — свои правила: код на телефоне и есть то, что сейчас работает.
+    if (!deployed && !IN_VK && seen?.build && seen.build !== BUILD) return { ok: false, code: "build_mismatch", build: BUILD, published: seen.build };
     await beat(deployed ? "deploy" : "run");
     // Телефон назвал адрес страницы мини-приложения — запомнить раньше, чем она скажет «я обновилась».
     let pageKept = null;
@@ -8286,6 +8549,30 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
             : "Имя не запомнилось: нужно короче и без символов."));
         }
       }
+      // Ответ на её вопрос о поле (0.73.0): «она», «женский», «мужчина», «неважно». Сразу после вопроса и только
+      // ответом на него — как с именем.
+      {
+        const waiting = await store.get(ASKED_GENDER_KEY(actorId)).catch(() => null);
+        const id = Number(message.message_id);
+        const answered = waiting?.mid != null && now() - Number(waiting.at) < 30 * 60_000 && id > Number(waiting.mid) && id <= Number(waiting.mid) + 3;
+        if (answered) {
+          await store.remove(ASKED_GENDER_KEY(actorId)).catch(() => false);
+          await person.markAsked(actorId).catch(() => null);
+          const said = genderSaid(prompt) || genderFixed(prompt);
+          const short = /^(?:^|[\s,.!—])(?:она|женщина|девушка|девочка|ж|жена)\s*[.!]?$/iu.test(prompt);
+          const shortMale = /^(?:^|[\s,.!—])(?:он|мужчина|парень|мальчик|м|муж)\s*[.!]?$/iu.test(prompt);
+          const off = GENDER_OFF.test(prompt);
+          const pick = said || (short ? "ж" : shortMale ? "м" : "");
+          if (pick) {
+            const saved = await person.set(actorId, pick, "asked").catch(() => ({ ok: false }));
+            if (saved.ok) return ruled(await say(turn, `Спасибо. Запомнила: ${genderWord(pick, { formal: turn.manner?.formal !== false })}. Словами это и будет видно — не правами и не оценкой.`));
+          }
+          if (off) {
+            await person.off(actorId).catch(() => ({ ok: false }));
+            return ruled(await say(turn, "Хорошо, не буду. Тогда говорю нейтрально: «вы сказали», без рода. Если захочете — просто скажите."));
+          }
+        }
+      }
       // «Меня зовут Айдина» целиком — знакомство: имя запоминается сразу, без модели и без вопроса «запомнить?».
       const intro = introRequest(prompt);
       if (intro) {
@@ -8322,10 +8609,84 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
           ? `Договорились, отвечаю ${({ кратко: "коротко", обычно: "обычно", подробно: "подробно" })[length]}.`
           : "Не запомнилось — повторю попытку в следующий раз."));
       }
+      /**
+       * Один человек на двух площадках (0.73.0): «это я из ВК», «мой ВК — 12345». Слово самого человека — и есть
+       * связь; угадывать по имени Аи не станет. Ответ один на оба входа: «я тебя помню».
+       */
+      {
+        // Переход между площадками (0.75.0) — раньше «я из ВК»: это и есть его начало. «Дай паспорт» собирает
+        // паспорт, «прими паспорт» — просьба принять строку, которую человек принесёт следующим сообщением.
+        const wanted = handoffAsk(prompt);
+        if (wanted === "take") {
+          return ruled(await say(turn, "Хорошо. Пришлите строку паспорта одним сообщением — я её разберу и ничего не потеряю."));
+        }
+        if (wanted === "make" && !turn.dry) return ruled(await makePassport(turn));
+        const platform = platformSaid(prompt), vk = vkIdSaid(prompt);
+        if (platform || vk) {
+          const saved = await linkPerson(store, actorId, { platform, vk }).catch(() => ({ ok: false }));
+          if (saved.ok) {
+            const known = saved.before?.vk || saved.before?.platform;
+            const where = vk ? `страница ВК — ${vk}` : `пишете из ${platform === "vk" ? "ВК" : "Telegram"}`;
+            // Обещать «помню наш разговор там» нельзя: у площадок разные хранилища, и это была бы выдумка. Обещается
+            // ровно то, что записано, — что вы один человек, а не двое, и что спросят вас об этом один раз.
+            return ruled(await say(turn, [
+              known ? `Помню: ${where}. Так и держу — вы у меня один человек, а не два.` : `Записала: ${where}. Буду знать: вы один человек, а не два.`,
+              IN_VK ? "В Telegram я та же, и спрашивать второй раз не стану." : "В ВК я та же, и спрашивать второй раз не стану.",
+            ].join(" ")));
+          }
+        }
+      }
+      /**
+       * Пол (0.73.0, сообщение 91). Три источника, по порядку надёжности, — и все три здесь, до модели: она про это
+       * не догадывается, она это знает или спрашивает.
+       *
+       *   1. Сказал сам: «я девушка», «я парень», «обращайся ко мне в женском роде».
+       *   2. Поправил: «я не он, а она», «не в женском роде».
+       *   3. Ответил на её вопрос («вы — он или она?») — это ловится ниже, вместе с «неважно».
+       *
+       * Записанное не переспрашивается: у факта есть происхождение (`how`), и Аи может сказать, откуда взяла.
+       */
+      const said = genderSaid(prompt), fixed = said ? "" : genderFixed(prompt);
+      const gender = said || fixed;
+      // Не всякое слово о себе — знакомство с полом. Есть темы словаря, которые начинаются с тех же слов: «я мама»
+      // (у меня дети), «я папа» — про семью, и словарь отвечает на них лучше. И просьба — не знакомство: «нарисуй
+      // меня в чёрной куртке», «мне 30 лет, я парень в куртке» — это про рисунок.
+      //
+      // Правило простое: пол записывается, когда фраза — только о поле. Есть тема словаря на эти слова — она и
+      // отвечает; есть просьба или примета внешности — это не про род.
+      const aboutFamily = Boolean(PHRASES && book.match(prompt));
+      // Просьба, а не знакомство: если человек что-то просит — «нарисуй», «покажи», «напомни», — это не слова о
+      // себе. Глагол в повелительном наклонении проверяется целиком, чтобы «я парень в куртке» без просьбы остался
+      // словами о себе.
+      const busyTask = /(?:^|[\s,.!—])(?:нарису|портрет|опиш|расскаж|перевед|напомн|найд|поищ|покаж|сделай|включ|выключ|подбер|придум|сочин|посчит)/iu.test(prompt);
+      // И описание внешности — тоже не знакомство: «мне 30 лет, я парень в чёрной куртке» — это для рисунка. Слово
+      // рода в такой фразе есть, но рядом стоят приметы: возраст, одежда, волосы. Тогда пол не записываем — пусть
+      // реплика идёт туда, куда её послали.
+      const looks = /мне\s+\d+\s*(?:лет|год)|куртк|пальто|волос|очк|бород|стрижк|причёск|кед|джинс|плать|рубашк|футболк|шрам|тату|макияж|серьг/iu.test(prompt);
+      if (gender && !busyTask && !looks && !aboutFamily && !/я\s+(?:не|же|ведь)\s+(?:знаю|уверен)/iu.test(prompt)) {
+        const saved = await person.set(actorId, gender, said ? "said" : "fixed").catch(() => ({ ok: false }));
+        if (saved.ok) {
+          // Прежний факт был другим — человек его исправил: сказать об этом, а не делать вид, что так и было.
+          const flip = saved.changed && saved.before?.known;
+          return ruled(await say(turn, flip
+            ? `Поправила: ${genderWord(gender, { formal: turn.manner?.formal !== false })}. Спасибо, что сказали, — теперь буду в словах это держать.`
+            : `${you(turn, "Поняла", "Поняла")} — запишу: ${genderWord(gender, { formal: turn.manner?.formal !== false })}. И ничего больше из этого не следую: обращение в роде — не права и не оценка.`));
+        }
+      }
     }
     // «Как меня зовут?», «зови меня по имени» — отвечает тем, что человек сам сказал о себе (0.36.1): раньше это
     // доставалось модели, а «зови меня по имени» она понимала как имя «по имени».
     const whoAsk = dry || teaching ? null : nameQuestion(prompt);
+    if (whoAsk === "where") {
+      // «Где я живу?» — о нём, а не о ней (0.74.0). 07.12.2026 такой вопрос ушёл модели, и она ответила «не
+      // обладаю сведениями», хотя город знала с его же слов. Город берётся из того, что он назвал сам.
+      const city = String(turn.manner?.settings?.city ?? "").trim();
+      const askCity = you(turn, "Назовите город — «я живу в Казани» — и я запомню.", "Назови город — «я живу в Казани» — и я запомню.");
+      if (!city) return ruled(await say(turn, you(turn, `Города вы мне не называли. ${askCity}`, `Города ты мне не называл(а). ${askCity}`)));
+      return ruled(await say(turn, owner(actorId) && turn.isPrivate
+        ? `Вы живёте в ${city}, хозяин: это вы мне сказали сами. Сменить — «мой город — …».`
+        : you(turn, `Вы живёте в ${city} — так вы мне сказали. Сменить — «мой город — …».`, `Ты живёшь в ${city} — так ты мне сказал(а). Сменить — «мой город — …».`)));
+    }
     if (whoAsk) {
       const called = String(turn.manner?.settings?.address ?? "").trim();
       const teach = you(turn, "Скажите «меня зовут …» — запомню.", "Скажи «меня зовут …» — запомню.");
@@ -8399,6 +8760,21 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
       if (done.code === "storage_unavailable") return ruled(await say(turn, "Восстановить некуда: хранилище не отвечает."));
       const from = done.at ? ` от ${dayOf(done.at).split("-").reverse().join(".")}` : "";
       return ruled(await say(turn, `${done.ok ? "Восстановила" : "Восстановила не всё"}: записей — ${done.written}${done.failed ? `, не записалось — ${done.failed}` : ""}${done.skipped ? `, пропущено как не относящееся к душе — ${done.skipped}` : ""}. Копия${from}${done.build ? `, сборка ${done.build}` : ""}.`));
+    }
+
+    // Паспорт перехода (0.75.0): человек прислал строку — это не разговор и не модель. Паспорт разбирается
+    // первым: строка длинная и в словарь не годится, а потерять её нельзя.
+    // В группе — молчание: паспорт там увидят все, и пересказывать его чужими словами нельзя.
+    // «Где ты ещё есть» — до словаря: это вопрос про неё, а не тема разговора (0.75.1).
+    if (!dry) {
+      const where = await whereAmI(turn, prompt);
+      if (where) return ruled(where);
+    }
+    const passportLine = !dry ? handoffIn(prompt) : "";
+    if (passportLine && !turn.isPrivate) return { ignored: true, reason: "handoff_public" };
+    if (passportLine) {
+      const taken = await takePassport(turn, passportLine);
+      if (taken) return ruled(taken);
     }
 
     // Знания: «выучи», «документы», «тетрадь», «чему ты научилась».
@@ -8555,7 +8931,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
     // придумает роль, ID и «полный доступ» — и это уже случалось. Честное «не
     // знаю» дешевле красивой выдумки.
     if (FACT_QUESTION.test(prompt)) {
-      return ruled(await say(turn, `Профиль, роль и награды ведёт ${SISTER} — у меня этих данных нет, и придумывать их я не стану. ${you(turn, "Спросите", "Спроси")} её: «покажи профиль».`));
+      return ruled(await say(turn, `Профиля, роли и наград я не веду — этих данных у меня нет, и придумывать их не стану. Свой профиль в Telegram можно спросить словами.`));
     }
 
     // Идёт сцена или языковая практика — всё, что не просьба (те разобраны выше), уходит туда:

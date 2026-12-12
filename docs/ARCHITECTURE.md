@@ -1121,6 +1121,76 @@ build, side_effects: "none" }` — без чтения и записи.
 в `<defs id="store">` → `settleRoom` → `paint()` с `options.room` → `scene.drawParts` рисует части со ссылками
 `<use href="#r-room-…">`. Вещь с листа — вложенный `<svg viewBox="место на листе">` со ссылкой на лист.
 
+## Что добавила 0.75.1: где что лежит
+
+Ссылка «где ты есть», будильник ВК, слой опечаток и две уязвимости (сообщение 94).
+
+| Что | Где |
+| --- | --- |
+| Вопрос «где ты ещё есть» | `WHERE_ASK` в `tgcloud/lib/heart.js` — `new RegExp([альт1$ … альт5$].join("|"), "iu")` из пяти формулировок; вызов `whereAmI` — до паспортной строки. «Где ты живёшь/обитаешь» и «где ты» — **не** здесь: их держит словарь |
+| Ответ со ссылками | `whereAmI`: ссылки собираются из `whoAmI` (Telegram) и `vkChatLink`, одна — кнопкой (`reply_markup`), `disable_web_page_preview`; репетиция (`turn.dry`) — без адресов |
+| Короткое имя ВК | `vkScreen`/`vkChatLink` в `tgcloud/lib/vk.js` (единственное правило вида `^[A-Za-z0-9._]{3,64}$`, снимает `@`); `VK_SCREEN` в `tgcloud/lib/config.js`, слот в `tgcloud/lib/secrets.js` (`inject-secrets.mjs` вписывает, мусор не ставит), `PHONE_CONFIG` в `scripts/vk-bot.mjs`, `SHAPES.VK_SCREEN` в `tgcloud/lib/settings.js`, строка в шаблоне `scripts/phone.sh` |
+| Будильник ВК | `tick` в `heart.js`: `!deployed && !IN_VK && seen.build !== BUILD` → `build_mismatch`. У ВК память своя (`~/.heart-vk.db`), опубликованной сборки нет — проверка только у облака |
+| Слой опечаток | `misheard(word)`, `misheardPhrase(text)` в `tgcloud/lib/slang.js`; вызывает `loose()` в `tgcloud/lib/phrasebook.js`: одно слово → перебор кандидатов, два слова → по одному слову. Правила: слово ≥ 5, одна гласная, согласные те же (`skeleton`), замена только безударная, **конечная гласная не меняется** (иначе «погода» → «погоди»). Решает всегда словарь, не похожесть |
+| Уязвимость SSRF | `safeUrl` в `tgcloud/lib/senses.js`: `DNS_TRICK` (`nip.io`, `sslip.io`, `xip.io`, `traefik.me`, `localtest.me`, `lvh.me`, `vcap.me`, `localhost.dk`, `local.gd`) и `NUMERIC_LABEL` (номер в первой метке) — мимо; редирект после ответа проверяется тем же `safeUrl` |
+| Тесты | `tests/where.test.mjs` (5), `tests/vkbot.test.mjs` (+2), `tests/senses.test.mjs` (+1 блок) |
+
+## Что добавила 0.75.0: где что лежит
+
+Переход ВК↔Telegram (сообщение 93): паспорт человека, ключ перехода.
+
+| Что | Где |
+| --- | --- |
+| Шифр и подпись паспорта | `sealHandoff`, `openHandoff`, `handoffKey`, `HANDOFF_TTL_MS` (неделя) в `tgcloud/lib/bridge.js`: PBKDF2 (60 000 шагов) → половина шифрует (AES-GCM), половина подписывает (HMAC-SHA256); строка `AI-HANDOFF1 <подпись>.<шифр>` своим алфавитом `A-Za-z0-9-_` |
+| Что переносится | `handoffCard` в `tgcloud/lib/personal.js`: имя, город и пояс, пол, «ты/вы», длина ответов, первый день, заметки. Переписка, шутки и отношения — нет |
+| Приём и привязка | `takeHandoff` там же: своё не затирается, первый день только раньше здешнего, заметки через `addFact` (даёт сердце), пол через `createPerson`, связка `linkPerson` |
+| Слова перехода | `handoffAsk` (`make`/`take`), `handoffIn` (строка в любом сообщении) в `personal.js`; в `heart.js` — до модели, в личке |
+| Сборка и приём в разговоре | `makeSealed`, `makePassport`, `takePassport` в `heart.js`: «дай паспорт» / «перейди в ВК» → строка; «прими паспорт» или строка сообщением → принята |
+| В группе — молчание | `passportLine && !turn.isPrivate` → `{ ignored: true, reason: "handoff_public" }`: паспорт увидят все, пересказывать нельзя |
+| Ключ у обоих входов | `HANDOFF_KEY` в `tgcloud/lib/config.js` (пусто), `tgcloud/lib/secrets.js` (секрет платформы), `scripts/inject-secrets.mjs` (слот, предупреждение вместо отказа), `scripts/phone.sh` (строка в шаблоне файла телефона), `scripts/vk-bot.mjs` (`HANDOFF_KEY` из окружения) |
+| Тесты | `tests/handoff.test.mjs` (6 тестов), ключ в `tests/fixtures/kit.mjs` (BASE) |
+
+## Что добавила 0.74.0: где что лежит
+
+Письмо 92: микрофон одной дорожкой, вещи чаще, тише отклик, меню проверки, словарь о доме.
+
+| Что | Где |
+| --- | --- |
+| Одна дорожка микрофона | `micState`, `micTrack`, `micLet`, `micLater` в `miniapp/app.js`; `micWarm` только спрашивает `permissions.query`, без `getUserMedia`; отпускание — в `rest` и через `micLater(60_000)` после записи |
+| Запись без паузы прогрева | `speakIt`: `voiceWatch` → `MediaRecorder` сразу; `VOICE_WARM_MS`/`VOICE_LEVEL_MS` удалены; «молчит» и «пусто» различает `voicePeakNow` в конце записи |
+| Тише отклик в руке | `BUZZ_KIND` в `miniapp/app.js`: `light`/`medium` → `soft`, `error` → `error` |
+| Тише звук касания и щелчка | `SHOTS.pat` (190→150 Гц на 0.1 с), `SHOTS.click` (highpass 1900, вдвое тише) в `miniapp/sound.js` |
+| Строка-подсказка убрана | `#hint` нет в `miniapp/index.html`, `paint()` в `app.js`, тесте `tests/miniapp.test.mjs` |
+| Меню проверки | `#dev` в `index.html`; `devShown`, `devOpen`, `paintDev`, `copyText`, обработчики `devLook`/`devMic`/`devSound`/`devCopy` в `app.js`; открывается долгим нажатием `#foot` (`footHold`, 600 мс) |
+| Вещи чаще | `ITEMS` в `tgcloud/lib/room.js`: 3/7/12/18/25/40/70/365 |
+| Первый день не теряется | `daysWith` в `tgcloud/lib/personal.js`: `getChecked` (база молчит — не ноль), восстановление по `heart:last` и `heart:album`, запись через `setIfAbsent` |
+| «Где я живу» | `WHERE_I_LIVE`, `nameQuestion` → `"where"` в `personal.js`; ответ в `heart.js` (рядом с «как меня зовут»), город из `settings.city` |
+| Отказ «предложи ответы» | `proposeWords` в `heart.js`: называет фразу из списка и готовую строку урока |
+| Латинская фраза без кавычек | `LATIN` в `tgcloud/lib/taught.js` (`parseTeach`): фраза целиком латиницей — сразу `add`, без переспроса про двоеточие |
+| Часы ВК в образце ключей | `scripts/phone.sh` (`keys_template`): `VK_TICK=1`, `VK_SYNC=1` и пояснения; `on()`/`from()` в `tgcloud/lib/settings.js` объясняют и единицу |
+| Тесты | `tests/profile.test.mjs` (дни знакомства), `tests/room.test.mjs` и `tests/miniapp.test.mjs` (новая лестница), `tests/unheard.test.mjs` («где я живу», отказ), `tests/vksettings.test.mjs` (единица в файле) |
+
+## Что добавила 0.73.0: где что лежит
+
+Письмо 91: голос в комнате, Байт в коробке, ВК сам, один человек на двух площадках, пол.
+
+| Что | Где |
+| --- | --- |
+| Разрешение микрофона заранее | `micAsk`, `micWarm`, `VOICE_WARM_MS` в `miniapp/app.js`; зовутся при открытии панели слов, не на нажатие |
+| Короткая запись не тишина | порог `clip.size < 150` (было 400: контейнер webm сам весит около двухсот); «Микрофон молчит» и «Ничего не записалось» — разные строки; хвост записи досылается по `stop` |
+| Расслышанное под ответом | `logic.scrub(result.heard, 400)` + снятие `«»<>` — в `say` страницы через `state.said`; сердце возвращает `heard` из `roomHeard` |
+| Голос у сердца | `roomHeard` → `senses.hearBytes`; предел `VOICE_MAX` 600 000 знаков, `VOICE_SECONDS` 60; отказ `big`/`long` в `roomdoor.js` |
+| Байт в коробке | `boxFront(g, c, inBox, fur)` в `miniapp/scene.js`; `inBox` — из вида комнаты (`view.cat.place`) |
+| ВК берёт новую сборку | `followBuild`, `RESTART_CODE = 75`, `VK_SYNC_EVERY` (60 с) в `scripts/vk-bot.mjs`; `phone.sh vk` перезапускает по коду 75 |
+| Связка площадок | `LINK_KEY`, `VK_LINK_KEY`, `linkPerson`, `readLink` в `tgcloud/lib/personal.js`; разборы `platformSaid`, `vkIdSaid` |
+| Связка в разговоре | блок в настройках лички (`heart.js`, до модели): запись словом человека и ответ «вы у меня один человек»; `readLinkOf` в подсказке и в приветствии |
+| Пол | тот же `personal.js`: `GENDER_KEY`, `ASKED_KEY`, `genderSaid`, `genderFixed`, `genderQuestion`, `createPerson`; guards `busyTask`, `looks`, `aboutFamily` — в `heart.js` |
+| Пол для модели | `gender` в `buildCharacterProfile` (`tgcloud/lib/ai-character.js`), строка `genderLine` — в тексте и в инструкции |
+| Отказ без сестры | `describeSister`, `missingAbilityText` в `tgcloud/lib/sibling.js`: «не входит в мои умения» вместо «её здесь нет» |
+| Подсказки внизу комнаты | `HINTS`, `hintsFor` в `miniapp/logic.js`; `data-hints` и строка `.actions` в `miniapp/app.js` и `index.html` |
+| Мост закрыт по слову | `ABILITIES_CHANNEL_ID`/`ABILITIES_SECRET` пусты в `tgcloud/lib/config.js`; `open()` в `lib/abilities.js` — false |
+| Тесты | `tests/heart.test.mjs` (связка), `tests/vk.test.mjs` (связка на ВК), `tests/miniapp.test.mjs` (микрофон, расслышанное), `tests/upload.test.mjs` (модулей 99, вес) |
+
 ## Что добавила 0.70.0: где что лежит
 
 Пижама с облаками — третий наряд (сообщение 86; идея 157).
