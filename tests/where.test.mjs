@@ -19,15 +19,15 @@ const KEY = { HANDOFF_KEY: "where-test-key-0123456789abcdef012345" };
 const link = (text) => String(text ?? "");
 
 test("ссылка ВК: имя сообщества принимается без собаки и пробелов, мусор — нет", () => {
-  assert.equal(vkScreen("@ai_community"), "ai_community");
-  assert.equal(vkScreen("  ai_community  "), "ai_community");
+  assert.equal(vkScreen("@angelfredoom"), "angelfredoom");
+  assert.equal(vkScreen("  angelfredoom  "), "angelfredoom");
   assert.equal(vkScreen("ai.community_1"), "ai.community_1");
   // 0.75.2: адрес собирается на vk.ru — так его назвал владелец (https://vk.ru/angelfredoom).
-  assert.equal(vkChatLink("ai_community"), "https://vk.ru/ai_community");
+  assert.equal(vkChatLink("angelfredoom"), "https://vk.ru/angelfredoom");
   // Принимается и адрес целиком: имя берётся из хвоста, лишнее отбрасывается.
-  for (const same of ["https://vk.ru/ai_community", "https://vk.com/ai_community", "vk.ru/ai_community/", "http://www.vk.com/@ai_community", "https://vk.ru/ai_community?w=wall-1_2"]) {
-    assert.equal(vkScreen(same), "ai_community", `адрес: ${same}`);
-    assert.equal(vkChatLink(same), "https://vk.ru/ai_community", `адрес: ${same}`);
+  for (const same of ["https://vk.ru/angelfredoom", "https://vk.com/angelfredoom", "vk.ru/angelfredoom/", "http://www.vk.com/@angelfredoom", "https://vk.ru/angelfredoom?w=wall-1_2"]) {
+    assert.equal(vkScreen(same), "angelfredoom", `адрес: ${same}`);
+    assert.equal(vkChatLink(same), "https://vk.ru/angelfredoom", `адрес: ${same}`);
   }
   // Ссылка-приглашение в чат — не имя сообщества: в хвосте три части через слэш.
   for (const join of ["https://vk.me/join/AbCdEf123", "vk.me/join/AbCdEf123", "https://vk.ru/join/AbCdEf123"]) assert.equal(vkScreen(join), "", `приглашение: ${join}`);
@@ -40,14 +40,14 @@ test("ссылка ВК: имя сообщества принимается бе
 
 test("где ты есть: две ссылки, одна кнопкой, без предпросмотра; где ты живёшь — словарю", async () => {
   reset();
-  const h = heart({ ...KEY, VK_SCREEN: "ai_community" });
+  const h = heart({ ...KEY, VK_SCREEN: "angelfredoom" });
   await h.onMessage(message("привет"), KEY);
   const question = "где ты ещё есть";
   await h.onMessage(message(question), KEY);
   const text = link(last());
   assert.match(text, /Я здесь и ещё вот где/u, "человек спросил адрес — она его дала");
   assert.match(text, /• Telegram: https:\/\/t\.me\/ai_heart_bot/u);
-  assert.match(text, /• ВКонтакте: https:\/\/vk\.ru\/ai_community/u);
+  assert.match(text, /• ВКонтакте: https:\/\/vk\.ru\/angelfredoom/u);
   assert.match(text, /паспорт/u, "и сказала, как перенести память");
   const sent = sdk().sent.at(-1);
   assert.equal(sent.disable_web_page_preview, true, "ссылки не разворачиваются картинкой");
@@ -56,7 +56,7 @@ test("где ты есть: две ссылки, одна кнопкой, без
 
   // Тот же вопрос по-другому: «ты есть в ВК?» — тот же ответ.
   await h.onMessage(message("ты есть в вконтакте?"), KEY);
-  assert.match(link(last()), /vk\.ru\/ai_community/u);
+  assert.match(link(last()), /vk\.ru\/angelfredoom/u);
   await h.onMessage(message("дай ссылку"), KEY);
   assert.match(link(last()), /Я здесь и ещё вот где/u);
 
@@ -79,7 +79,7 @@ test("где ты есть: без короткого имени ВК — чес
 
 test("где ты есть: на репетиции ссылок не отправляет", async () => {
   reset();
-  const h = heart({ ...KEY, VK_SCREEN: "ai_community" });
+  const h = heart({ ...KEY, VK_SCREEN: "angelfredoom" });
   await h.onMessage(message("привет"), KEY);
   await h.onMessage(message("где ты ещё обитаешь"), { ...KEY, testRun: true });
   assert.doesNotMatch(link(last()), /vk\.(?:me|ru)\/|t\.me\/ai_heart_bot/u, "репетиция — без живых адресов");

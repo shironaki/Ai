@@ -111,8 +111,9 @@ export const SHAPES = Object.freeze({
   VK_GROUP: { test: (value) => /^\d{1,20}$/u.test(value), why: "номер сообщества — только цифры (например 123456789)" },
   VK_TOKEN: { test: (value) => value.length >= 20 && !/\s/u.test(value), why: "токен — длинная строка без пробелов" },
   VK_OWNER: { test: (value) => /^\d{1,20}$/u.test(value), why: "номер страницы ВК — только цифры" },
-  // 0.75.1: короткое имя сообщества — из адреса vk.com/<имя>. Собака спереди не беда, её снимает `vkScreen`.
-  VK_SCREEN: { test: (value) => /^[A-Za-z0-9._]{3,64}$/u.test(value.replace(/^@/u, "")), why: "короткое имя — латиница, цифры, точка или подчёркивание (например ai_community)" },
+  // 0.75.1: короткое имя сообщества — из адреса vk.ru/<имя>. 0.75.3: принимается и адрес целиком — его хвост
+  // достаёт `vkScreen` в сердце; здесь проверка мягче на одну форму: сначала снимаем `https://vk.ru/`, потом собаку.
+  VK_SCREEN: { test: (value) => /^[A-Za-z0-9._]{3,64}$/u.test(value.trim().replace(/^https?:\/\//u, "").replace(/^(?:www\.|m\.)?vk\.(?:ru|com)\/?/iu, "").replace(/\/+$/u, "").replace(/^@/u, "")), why: "короткое имя — латиница, цифры, точка или подчёркивание (например angelfredoom); можно вписать и адрес vk.ru/…" },
   AI_PROVIDER_KEY: { test: (value) => value.length >= 10 && !/\s/u.test(value), why: "ключ — длинная строка без пробелов" },
 });
 

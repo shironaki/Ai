@@ -113,7 +113,10 @@ const NUMERIC_LABEL = /^(?:\d{8,10}|0x[0-9a-f]{1,8})\./iu;
 export function safeUrl(value) {
   const found = String(value ?? "").trim().match(/^(https?):\/\/([^/?#\s@:]+)(?::(\d{1,5}))?([/?#]\S*)?$/iu);
   if (!found) return "";
-  const host = found[2].toLowerCase().replace(/\.$/u, "");
+  // 0.75.4, найденная дыра: `①②⑦.0.0.1` проходило как обычное имя с буквами — а браузер приводит его к `127.0.0.1`
+  // (проверено: `new URL("https://①②⑦.0.0.1/").hostname` — `127.0.0.1`). То же с полноширинными цифрами и
+  // идеографической точкой `。`. Поэтому имя приводится к обычной форме (NFKC) и проверяется уже она.
+  const host = found[2].normalize("NFKC").toLowerCase().replace(/[\u3002\uFF0E\uFF61]/gu, ".").replace(/\.$/u, "");
   if (host.length > 253 || !host.includes(".") || !/^[\p{L}\p{N}.-]+$/u.test(host)) return "";
   // Число вместо имени: 10.0.0.1, 169.254.…, а заодно и любой внешний адрес по номеру.
   if (/^[\d.]+$/u.test(host) || /^0x/iu.test(host)) return "";
