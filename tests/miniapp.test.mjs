@@ -2927,6 +2927,13 @@ test("0.76.0: час сна, названный человеком, знает �
     assert.equal(logic.demoLook(14, { minute: 0, hours }).her.key, "игра", `hours=${JSON.stringify(hours)}: 14:00 — её день`);
     assert.equal(logic.demoLook(23, { minute: 30, hours }).clock?.hours?.bed ?? null, null, `hours=${JSON.stringify(hours)}: часа сна нет`);
   }
+  // 0.76.5, проверено и опровергнуто: часы после полуночи красятся ночью, а не днём — свет берётся по часу
+  // (`clock.part`), а не из названного часа сна. Иначе в 0:30 при сне в 0:30 комната была бы дневной.
+  for (const [hour, part] of [[23, "ночь"], [0, "ночь"], [2, "ночь"], [5, "утро"], [9, "утро"], [14, "день"], [19, "вечер"]]) {
+    const state = logic.applyLook(logic.blank(hour), logic.demoLook(hour, { minute: 0 }), Date.now());
+    assert.equal(state.part, part, `${hour}:00 — ${part}`);
+    assert.equal(logic.demoLook(hour, { minute: 0 }).clock.part, part, `${hour}:00 — свет в часах тот же`);
+  }
   // 0.76.4, вторая найденная ошибка: час вне вечера (полдень, два ночи) — не «сон через сутки». Сердце такой час
   // прижимает к своему вечеру (`BED_SPAN`: 21:30–23:50), и витрина делает то же: день не уезжает вперёд, а в
   // 23:00 у неё «сон», как без названного часа.
