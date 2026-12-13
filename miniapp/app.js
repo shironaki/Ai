@@ -251,7 +251,7 @@ function scheduleTick() {
 /** Витрина: тот же вопрос — себе. На своей машине следующий час можно назвать в адресе (`#then=вечер`). */
 /** Минута по часам устройства — с долей: по ней идёт её день на витрине. */
 const demoNow = () => ({ ...params, minute: new Date().getMinutes() + new Date().getSeconds() / 60 });
-const demoTick = () => demoLook(new Date().getHours(), { ...demoNow(), open: state.open ? "1" : "0", dark: state.dark ? "1" : "0", brew: state.brew, ...(params.then ? { part: params.then } : {}), ...(params.thenSky ? { sky: params.thenSky } : {}), ...(params.thenLight ? { light: params.thenLight } : {}), left: "" });
+const demoTick = () => demoLook(new Date().getHours(), { ...demoNow(), open: state.open ? "1" : "0", dark: state.dark ? "1" : "0", brew: state.brew, ...(params.then ? { part: params.then } : {}), ...(params.thenSky ? { sky: params.thenSky } : {}), ...(params.thenLight ? { light: params.thenLight } : {}), ...(state.clock?.hours ? { hours: state.clock.hours } : {}), left: "" });
 async function tick() {
   if (!canTick || !state.ready) return;
   // Идёт действие, сцена у шкафа или сценка встречи (0.49.0) — сверка подождёт: рисунок сейчас не про нынешнюю минуту.

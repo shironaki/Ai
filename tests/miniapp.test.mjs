@@ -506,10 +506,11 @@ test("словарь 0.43.0: слова сходятся с картинками
   const said = (name) => book.pool(name, { formal: true }).join(" ");
   // Позы — картинки состояний; «идёт» (0.44.0) — не поза: ею она переходит от места к месту, и считается отдельно.
   const strides = Object.keys(HER_SPRITES).filter(name => HER_SPRITES[name].kind === "walk");
-  const names = Object.keys(HER_SPRITES).filter(name => !strides.includes(name)), jackets = names.filter(name => !name.includes("-")), lidded = names.filter(name => SPRITES[name].blink);
+  // 0.76.0: «идёт» тоже моргает — в числах о веках она считается вместе с позами (`lidded`), а в «позах» — нет.
+  const names = Object.keys(HER_SPRITES).filter(name => !strides.includes(name)), jackets = names.filter(name => !name.includes("-")), lidded = Object.keys(SPRITES).filter(name => SPRITES[name].blink);
   // Числа, которые она называет вслух, — из папки с картинками. Прибавилась картинка — тест напомнит перечитать
   // темы (их список — в шапке блока «СБОРКА 0.44.0» в PHRASES.txt) и назвать новое число здесь.
-  const WORDS = { 2: /две/u, 47: /[Сс]орок семь/u, 10: /десят/u, 14: /четырнадцат/u, 15: /пятнадцат/u, 16: /шестнадцат/u, 18: /восемнадцат/u, 19: /девятнадцат/u, 20: /двадцат/u, 24: /двадцат[иь] четыр/u, 66: /[Шш]естьдесят шесть/u, 30: /[Тт]ридцат/u, 32: /[Тт]ридцать дв/u, 38: /[Тт]ридцать восемь/u, 22: /двадцать дв/u, 44: /[Сс]орок четыре/u, 23: /двадцать три/u, 46: /[Сс]орок шесть/u, 34: /[Тт]ридцать четыре/u, 48: /[Сс]орок восемь/u, 56: /[Пп]ятьдесят шесть/u, 3: /три/u, 36: /[Тт]ридцать шесть/u, 37: /[Тт]ридцать семь/u, 65: /[Шш]естьдесят/u, 4: /четыре/u };
+  const WORDS = { 2: /две/u, 51: /[Пп]ятьдесят одн/u, 10: /десят/u, 14: /четырнадцат/u, 15: /пятнадцат/u, 16: /шестнадцат/u, 18: /восемнадцат/u, 19: /девятнадцат/u, 20: /двадцат/u, 24: /двадцат[иь] четыр/u, 66: /[Шш]естьдесят шесть/u, 30: /[Тт]ридцат/u, 32: /[Тт]ридцать дв/u, 38: /[Тт]ридцать восемь/u, 22: /двадцать дв/u, 44: /[Сс]орок четыре/u, 23: /двадцать три/u, 46: /[Сс]орок шесть/u, 34: /[Тт]ридцать четыре/u, 48: /[Сс]орок восемь/u, 56: /[Пп]ятьдесят шесть/u, 3: /три/u, 36: /[Тт]ридцать шесть/u, 37: /[Тт]ридцать семь/u, 65: /[Шш]естьдесят/u, 4: /четыре/u };
   const word = (count, what) => { assert.ok(WORDS[count], `${what}: ${count} — этого числа словами здесь нет: перечитать темы о картинках и дописать`); return WORDS[count]; };
   for (const topic of ["сколько у тебя поз", "кто тебя рисует"]) {
     assert.match(said(topic), word(names.length, "картинок"), topic);
@@ -519,14 +520,15 @@ test("словарь 0.43.0: слова сходятся с картинками
   assert.match(said("как часто ты моргаешь"), word(lidded.length, "картинок с веками"));
   // Где она моргает — названо словами: у каждой картинки с веками есть своё слово в теме. Новые веки — новое слово.
   // С 0.44.0 веки есть у каждой картинки с открытыми глазами; сидит она в кресле — пуфа в словах больше нет.
-  const LIDS = { tea: /кружк/u, tea3: /в кресле/u, tea4: /на подоконнике/u, read: /с книгой/u, read2: /на ковре/u, work: /блокнот/u, work2: /блокнот/u, jealous: /скрещ[её]нными руками/u, jealous3: /скрещ[её]нными руками.*в кресле/u, work3: /блокнот.*в кресле/u, play: /ленточк/u, play3: /ленточк/u, pout2: /дуюсь/u, tired2: /тру глаз/u, tidy: /метёлк/u, books: /стопк/u, feed: /корм/u };
+  const LIDS = { walk: /идёт|на ходу/u, "home-walk": /идёт|на ходу/u, "pajama-walk": /идёт|на ходу/u, "hoodie-walk": /идёт|на ходу/u, tea: /кружк/u, tea3: /в кресле/u, tea4: /на подоконнике/u, read: /с книгой/u, read2: /на ковре/u, work: /блокнот/u, work2: /блокнот/u, jealous: /скрещ[её]нными руками/u, jealous3: /скрещ[её]нными руками.*в кресле/u, work3: /блокнот.*в кресле/u, play: /ленточк/u, play3: /ленточк/u, pout2: /дуюсь/u, tired2: /тру глаз/u, tidy: /метёлк/u, books: /стопк/u, feed: /корм/u };
   for (const topic of ["как часто ты моргаешь", "ты моргаешь", "на чём ты сидишь", "позы вечером", "ты меняешь позы", "почему ты стоишь", "длина волос"]) {
     assert.doesNotMatch(said(topic).replace(/Пуфа больше нет[^.]*\.|Пуф убрали[^.]*\./gu, ""), /пуф/iu, `${topic}: пуфа в комнате нет — она сидит в кресле`);
   }
   assert.match(said("на чём ты сидишь"), /[Вв] кресле/u);
   // Волосы сидя не длиннее, чем стоя (владелец: «когда она сидит, у неё волосы становятся в разы длиннее»).
   assert.doesNotMatch(said("длина волос"), /[Дд]о пола|на ковре/u);
-  for (const name of lidded.filter(item => !item.includes("-"))) {
+  // «Идёт» — не поза, и пары у неё нет: слово о ней взято из той же темы, но проверяется отдельно от пар нарядов.
+  for (const name of lidded.filter(item => !item.includes("-") && !strides.includes(item))) {
     assert.ok(LIDS[name], `${name}: веки есть, а слова о них в темах «как часто ты моргаешь» и «ты моргаешь» нет — дописать`);
     assert.match(said("как часто ты моргаешь"), LIDS[name], name);
   }
@@ -704,7 +706,7 @@ test("она картинкой: у каждого состояния своя �
   // в пижаме и у «под гирляндой» в свитере. Переносил `blink … by=head` с наряда, где та же поза уже моргает.
   const lidded = Object.keys(SPRITES).filter(name => SPRITES[name].blink).sort();
   // 0.48.0 — тридцать: с метёлкой, со стопкой книг и с пакетом корма — в обоих нарядах.
-  assert.deepEqual(lidded, ["books", "feed", "home-books", "home-feed", "home-jealous", "home-jealous3", "home-play", "home-play3", "home-pout2", "home-read", "home-read2", "home-tea", "home-tea2", "home-tea3", "home-tea4", "home-tidy", "home-tired2", "home-work", "home-work2", "home-work3", "hoodie-books", "hoodie-feed", "hoodie-play", "hoodie-read", "hoodie-tea", "hoodie-tidy", "hoodie-work", "jealous", "jealous3", "pajama-read", "pajama-tea", "pajama-tea2", "pajama-tea3", "pajama-tired2", "play", "play3", "pout2", "read", "read2", "tea", "tea3", "tea4", "tidy", "tired2", "work", "work2", "work3"]);
+  assert.deepEqual(lidded, ["books", "feed", "home-books", "home-feed", "home-jealous", "home-jealous3", "home-play", "home-play3", "home-pout2", "home-read", "home-read2", "home-tea", "home-tea2", "home-tea3", "home-tea4", "home-tidy", "home-tired2", "home-walk", "home-work", "home-work2", "home-work3", "hoodie-books", "hoodie-feed", "hoodie-play", "hoodie-read", "hoodie-tea", "hoodie-tidy", "hoodie-walk", "hoodie-work", "jealous", "jealous3", "pajama-read", "pajama-tea", "pajama-tea2", "pajama-tea3", "pajama-tired2", "pajama-walk", "play", "play3", "pout2", "read", "read2", "tea", "tea3", "tea4", "tidy", "tired2", "walk", "work", "work2", "work3"]);
   // 0.70.0 — в пижаме веки пока у двух стоящих поз: на сидящие с куртки не легли (кайма 11–15).
   // Моргает в куртке — моргает и в свитере: веки пары переносятся без новой картинки (`blink … by=head`).
   for (const name of lidded.filter(item => !item.includes("-"))) assert.ok(lidded.includes(`home-${name}`), `home-${name}: веки есть у пары в куртке — перенести`);
@@ -712,6 +714,13 @@ test("она картинкой: у каждого состояния своя �
   for (const name of lidded.filter(item => !item.includes("-") && ["books", "feed", "play", "read", "tea", "tidy", "work"].includes(item))) {
     assert.ok(lidded.includes(`hoodie-${name}`), `hoodie-${name}: веки есть у пары в куртке — перенести`);
   }
+  // 0.76.0 — веки, улыбка и взгляд есть и у «идёт» (четыре наряда): она не поза, но лицо у неё то же, и моргать
+  // ей тоже надо. Собраны `blink … by=head` там, где голова на картинке повёрнута; лицо смотрит вбок — она идёт.
+  for (const name of ["walk", "home-walk", "pajama-walk", "hoodie-walk"]) {
+    assert.ok(SPRITES[name].blink, `${name}: веки не собраны`);
+    assert.ok(SPRITES[name].smile, `${name}: улыбка не собрана`);
+  }
+  assert.ok(SPRITES.walk.lookl && SPRITES.walk.lookr, "walk: взгляд влево и вправо");
   // У картинки с «веками» определений два: она сама и заплатка на глаза — в точках самой картинки.
   const lids = SPRITES.tea.blink;
   // С улыбкой (0.50.0) — три: ещё заплатка на всё лицо.
@@ -1784,11 +1793,14 @@ test("страница: папка уходит на платформу файл
   // одной дорожкой на заход: 377 → 383 КБ, 617 → 621. Меню — десятая часть прибавки, остальное — микрофон и правки
   // ответов; новых картинок и модулей нет.
   // 0.74.0, хвост: накопительный пик громкости за запись (`voiceCollect`) — ещё 400 байт; 383 → 384 КБ.
-  assert.ok(sent < 384_000, `страница без комментариев весит ${sent} байт — открываться должна сразу`);
+  // 0.76.0: час сна, названный человеком, доходит до витрины (`clock.hours` и сдвиг её дня) — ещё около 700 байт.
+  // Бюджет поднят осознанно: 384 → 386 КБ, без картинок и новых модулей.
+  assert.ok(sent < 386_000, `страница без комментариев весит ${sent} байт — открываться должна сразу`);
   // Не облегчилась (телефон об этом скажет) — уйдёт как лежит: и такая не должна разбухать незаметно.
   // 0.75.3: семь новых поворотов головы (обида, ревность, танец, зевает, сон) — к `scene.js` прибавились
   // комментарии о них; без комментариев страница не выросла вовсе: все кадры лежат отдельными модулями.
-  assert.ok(total < 624_000, `страница с комментариями весит ${total} байт`);
+  // 0.76.0: час сна доходит до витрины — около трёх тысяч байт комментариев и полей; 624 → 627 КБ.
+  assert.ok(total < 627_000, `страница с комментариями весит ${total} байт`);
   assert.ok(statSync(new URL("sound.js", folder)).size < 32_000, "звук — маленький модуль: шум и тон делает сам телефон (напевание 0.72.13 и лепет 0.72.15 — ещё четыре тысячи)");
   // Её картинки (0.40.0) — по модулю на спрайт, и ничего больше. Грузится только та, что нужна сейчас (и следующая
   // поза — заранее), поэтому мера у каждой своя; все вместе — чтобы папка не разбухала незаметно: предел растёт
@@ -2867,4 +2879,23 @@ test("0.72.15: лепет (идея 214) — её слова без чужого
     try { sound.off(); } catch { /* уже выключен */ }
     if (kept === undefined) delete globalThis.AudioContext; else globalThis.AudioContext = kept;
   }
+});
+
+test("0.76.0: час сна, названный человеком, знает и витрина — «спокойной ночи в 0:30» больше не ложится в одиннадцать", () => {
+  // Сердце кладёт часы в ответ комнаты (`clock.hours`); страница их запоминает и передаёт витрине.
+  const night = logic.applyLook(logic.blank(23), logic.demoLook(23, { minute: 30 }), Date.now());
+  assert.equal(night.her.key, "сон", "без названного часа витрина в 23:30 спит — как раньше");
+  // Час назван — он доходит до витрины, и та ложится в названную минуту, а не в одиннадцать.
+  const told = logic.applyLook(logic.blank(23), logic.demoLook(23, { minute: 30, hours: { bed: 30 } }), Date.now());
+  assert.deepEqual(told.clock?.hours, { bed: 30 }, "витрина помнит названный час; подъём не назван — поля нет");
+  assert.equal(told.clock.hours.bed, 30);
+  assert.equal(told.her.key, "уют", "в 23:30 по её часам она ещё не спит");
+  assert.equal(logic.demoLook(0, { minute: 30, hours: { bed: 30 } }).her.key, "уют", "и в 0:30 ещё не спит");
+  assert.equal(logic.demoLook(1, { minute: 30, hours: { bed: 30 } }).her.key, "сон", "а в 1:30 — спит");
+  // Без названного часа всё прежнее: 23:30 — сон, 14:00 — её день.
+  assert.equal(logic.demoLook(23, { minute: 30 }).her.key, "сон");
+  assert.equal(logic.demoLook(14, { minute: 0 }).her.key, "игра");
+  // Вечерний час тоже работает: «спокойной ночи в 22:30» — в 22:00 ещё бодрствует.
+  assert.equal(logic.demoLook(22, { minute: 0, hours: { bed: 22 * 60 + 30 } }).her.key, "уют");
+  assert.equal(logic.demoLook(23, { minute: 30, hours: { bed: 22 * 60 + 30 } }).her.key, "сон");
 });

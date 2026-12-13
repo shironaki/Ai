@@ -66,6 +66,9 @@ export function createRoomDoor(deps) {
       // Мини-приложение открывается только в личке: здесь можно всё, что можно наедине.
       const turn = { actorId: userId, chatId: userId, isPrivate: true, inGroup: false, manner, extra: {}, app: true, ctx };
       const zone = zoneOf(turn);
+      // Часы её дня, названные человеком (0.76.0, хвост витрины): «желай спокойной ночи в 0:30» — витрина об этом не знает,
+      // если не сказать ей. `{ wake, bed }` — минуты от полуночи; не названо — поля нет, витрина считает по-своему.
+      const hours = (() => { try { const set = planSet(turn); return set?.wake != null || set?.bed != null ? set : null; } catch { return null; } })();
       const today = calendarDate(now(), zone);
       const feel = await feelFor(turn).catch(() => null) ?? feelingNow({ now: now(), timeZone: zone, userId });
       const formal = owner(userId) ? true : manner?.formal !== false;
@@ -219,7 +222,10 @@ export function createRoomDoor(deps) {
         // переменой страница понемногу подмешивает следующий свет — зарю, закат, синеву ночи.
         return {
           step,
-          clock: { hour: feel.hour, part, day: today, left: Math.max(30_000, Math.min(byClock, sun?.left ?? byClock)), lightLeft: Math.max(30_000, sun?.left ?? byClock), ...(sun ? { light: sun.light } : {}) },
+          // `hours` (0.76.0, хвост витрины): названный человеком час подъёма и сна. Без него витрина (страница без
+          // Telegram) не знает, когда человек сказал «спокойной ночи в 0:30», и ложится в одиннадцать — расходится с сердцем.
+          // Поля нет, если человек их не называл: витрина тогда считает по своему, как раньше.
+          clock: { hour: feel.hour, part, day: today, left: Math.max(30_000, Math.min(byClock, sun?.left ?? byClock)), lightLeft: Math.max(30_000, sun?.left ?? byClock), ...(sun ? { light: sun.light } : {}), ...(hours ? { hours } : {}) },
           wardrobe: { leave: roomLine(turn, `шкаф:${wear}`), back: roomLine(turn, `переоделась:${wear}`) },
         };
       };
