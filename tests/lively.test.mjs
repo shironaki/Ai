@@ -542,10 +542,9 @@ test("взгляд в сторону картинкой (0.51.0): заплатк
   // трёх сидя она и с шариком посмотрела вправо. Поэтому «влево» — только у этих четырёх картинок.
   // 0.76.0: и четыре «идёт» — на ходу она косятся в сторону, влево и вправо.
   assert.deepEqual(gazing.filter(name => sprites[name].lookl), ["home-tea", "home-walk", "home-work", "hoodie-walk", "pajama-walk", "tea", "walk", "work"]);
-  // 0.76.0: у трёх «идёт» пока только взгляд влево — правый дорисовывается следующим ходом (десять картинок на ход
-  // уже израсходованы). Тест это знает и не даёт забыть: список перечислен.
-  const noRight = ["home-walk", "pajama-walk", "hoodie-walk"].sort();
-  assert.deepEqual(gazing.filter(name => !sprites[name].lookr), noRight);
+  assert.deepEqual(gazing.filter(name => sprites[name].lookr && sprites[name].lookl), ["home-tea", "home-walk", "home-work", "hoodie-walk", "pajama-walk", "tea", "walk", "work"]);
+  // 0.76.0: взгляд в обе стороны есть у всех — и у четырёх «идёт» тоже.
+  assert.deepEqual(gazing.filter(name => !sprites[name].lookr), []);
   for (const name of gazing) {
     const { blink, lookr, lookl } = sprites[name];
     if (lookl) {
