@@ -35,6 +35,17 @@ test("разбор: время утра и ночи, выключить, вкл�
   assert.deepEqual(greetSettings(null), { byFajr: true, angle: null, morning: "06:00", night: "23:00", morningOff: false, nightOff: false, m: "", n: "" });
   // Час, названный до появления фаджра, остаётся часом; «на фаджр» — возвращает расчёт.
   assert.equal(greetSettings({ morning: "07:30" }).byFajr, false);
+  // 0.76.4, найдено при проверке краёв: «12:60» и «99:99» проходили проверку формата и давали минуту вне суток —
+  // её вечер прижимался к девяти вместо половины двенадцатого, а «сон» считался в шесть вечера. Часы — до 23,
+  // минуты — до 59; всё прочее — запасной час.
+  for (const bad of ["99:99", "24:00", "12:60", "23:60", "7:30", "07:5", "-1:00", "07:30 "]) {
+    assert.equal(greetSettings({ night: bad }).night, "23:00", `night=${bad}`);
+    assert.equal(greetSettings({ morning: bad, by: "clock" }).morning, "06:00", `morning=${bad}`);
+  }
+  for (const good of ["00:00", "07:05", "12:00", "23:59"]) {
+    assert.equal(greetSettings({ night: good }).night, good, `night=${good}`);
+    assert.equal(greetSettings({ morning: good, by: "clock" }).morning, good, `morning=${good}`);
+  }
   assert.equal(greetSettings({ morning: "07:30" }).morning, "07:30");
   assert.equal(greetSettings({ morning: "07:30", by: "fajr" }).byFajr, true);
   assert.equal(greetSettings({ angle: 16 }).angle, 16);
