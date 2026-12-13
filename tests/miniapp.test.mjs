@@ -502,6 +502,24 @@ test("словарь 0.40.0: о картинке она отвечает сам�
   }
 });
 
+test("0.76.3: у каждой реплики комнаты есть слова в словаре — иначе сердце тихо подставляет свою строку", () => {
+  // 0.76.3 (хвост из очереди 0.50.0: «четыре реплики о снимке и подарках»). Сердце спрашивает словарь строкой
+  // `roomLine(turn, "ключ")` и, если темы нет, берёт запасную фразу из кода. Тихо: ни ошибки, ни предупреждения —
+  // и человек не узнаёт, что часть её слов никогда не была в словаре. Тест читает ключи прямо из `roomdoor.js`.
+  const src = readFileSync(new URL("../tgcloud/lib/roomdoor.js", import.meta.url), "utf8");
+  const plain = [...src.matchAll(/roomLine\(\w+, "([^"]+)"\)/gu)].map(found => found[1]);
+  assert.ok(plain.length > 10, `ключей мало: ${plain.length}`);
+  for (const key of plain) assert.doesNotThrow(() => pool(key), `+комната:${key}`);
+  for (const key of plain) assert.ok(pool(key).length >= 1, `+комната:${key}: словарной темы нет — сердце подставит свою строку`);
+  // Динамические ключи: у них есть постоянная часть — она тоже должна быть в словаре.
+  const shaped = [...src.matchAll(/roomLine\(\w+, `([^`]+)`\)/gu)].map(found => found[1]);
+  assert.ok(shaped.length >= 5);
+  for (const shape of shaped) {
+    const head = shape.split("${")[0].replace(/:$/u, "");
+    assert.ok(book.names().some(topic => topic.startsWith(`+комната:${head}`)), `+комната:${head}…: нет ни одной темы этого вида`);
+  }
+});
+
 test("словарь 0.43.0: слова сходятся с картинками — числа в словах те же, что в папке, вечером она меняет позы; о новом видимом отвечает сама", () => {
   const said = (name) => book.pool(name, { formal: true }).join(" ");
   // Позы — картинки состояний; «идёт» (0.44.0) — не поза: ею она переходит от места к месту, и считается отдельно.
