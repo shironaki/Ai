@@ -130,7 +130,7 @@ export function createRoomDoor(deps) {
         // открыли окно — он уже на подоконнике; вечером приносит ей добычу; она сидит — приходит к ней (ложится у ног,
         // просится на руки). Она спит или клюёт носом — шумного он не затевает; спит сам — там, где сейчас уместно.
         const minute = minutesNow(turn), sheSleeps = she.key === "сон", awake = free && !eats && !dines && !beside && key !== "спит";
-        const event = eventNow(today, minute, planSet(turn)), bring = catGift(today);
+        const event = eventNow(today, minute, planSet(turn)), bring = catGift(today, planSet(turn));
         const prank = awake && !sheSleeps && event?.key === "prank";
         const airy = awake && !prank && airNow(state, now()) && now() - Number(state.open) < WINDOW_WATCH_MS;
         const gift = awake && !prank && !airy && !sheSleeps && Boolean(bring) && minute >= bring.from && minute < bring.to;
