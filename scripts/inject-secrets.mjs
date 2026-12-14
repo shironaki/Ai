@@ -106,12 +106,13 @@ if (vkScreen && !/^[A-Za-z0-9._]{3,64}$/u.test(vkScreen)) {
   vkScreen = "";
 }
 
+// Облачная копия может быть уплотнена: пробелы вокруг «=» не часть договора.
 const slots = [
-  [/export const AI_API_KEY = .*;/u, `export const AI_API_KEY = ${JSON.stringify(key)};`],
-  [/export const OWNER_TG_ID = .*;/u, `export const OWNER_TG_ID = ${JSON.stringify(owner)};`],
-  [/export const AI_EXTRA_KEYS = .*;/u, `export const AI_EXTRA_KEYS = ${JSON.stringify(extra)};`],
-  [/export const HANDOFF_KEY = .*;/u, `export const HANDOFF_KEY = ${JSON.stringify(handoffKey)};`],
-  [/export const VK_SCREEN = .*;/u, `export const VK_SCREEN = ${JSON.stringify(vkScreen)};`],
+  [/export const AI_API_KEY[ \t]*=[ \t]*.*;/u, `export const AI_API_KEY = ${JSON.stringify(key)};`],
+  [/export const OWNER_TG_ID[ \t]*=[ \t]*.*;/u, `export const OWNER_TG_ID = ${JSON.stringify(owner)};`],
+  [/export const AI_EXTRA_KEYS[ \t]*=[ \t]*.*;/u, `export const AI_EXTRA_KEYS = ${JSON.stringify(extra)};`],
+  [/export const HANDOFF_KEY[ \t]*=[ \t]*.*;/u, `export const HANDOFF_KEY = ${JSON.stringify(handoffKey)};`],
+  [/export const VK_SCREEN[ \t]*=[ \t]*.*;/u, `export const VK_SCREEN = ${JSON.stringify(vkScreen)};`],
 ];
 for (const [pattern, line] of slots) {
   if (!pattern.test(text)) {

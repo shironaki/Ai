@@ -86,7 +86,7 @@ test("облегчение: каждый модуль проекта читае�
   for (const old of ["words", "riddles", "animals", "quest", "party"]) assert.ok(!paths.includes(`lib/data/${old}.js`), `lib/data/${old}.js сложен в lib/data/games.js`);
   const heart = readFileSync(join(ROOT, "tgcloud/lib/heart.js"), "utf8"), light = slimCloud(heart);
   assert.equal(light.split("\n").length, heart.split("\n").length);
-  assert.match(light, /^export const BUILD = "\d+\.\d+\.\d+";$/mu);
+  assert.match(light, /^export const BUILD="\d+\.\d+\.\d+";$/mu);
   assert.ok(sameProgram(heart, light), "та же программа, и комментариев в ней не осталось");
   assert.ok(!light.includes("Сборка сердца. Её видно в /status"), "комментарий над номером сборки ушёл");
   assert.ok(Buffer.byteLength(light) < Buffer.byteLength(heart) * 0.85, "сердце легче хотя бы на седьмую часть");
@@ -138,12 +138,12 @@ test("скрипт облегчения: в копии для облака — �
     const done = run();
     assert.equal(done.status, 0, done.stderr);
     assert.deepEqual(JSON.parse(done.stdout), before);
-    assert.equal(readFileSync(join(dir, "tgcloud/lib/heart.js"), "utf8"), "\nexport const BUILD = \"1.0.0\";\n");
-    assert.equal(readFileSync(join(dir, "tgcloud/handlers/message.js"), "utf8"), "\nexport default async function () { return 1; }\n");
+    assert.equal(readFileSync(join(dir, "tgcloud/lib/heart.js"), "utf8"), "\nexport const BUILD=\"1.0.0\";\n");
+    assert.equal(readFileSync(join(dir, "tgcloud/handlers/message.js"), "utf8"), "\nexport default async function(){return 1;}\n");
     // Схема базы не облегчается: её текст платформа сравнивает с прежним.
     assert.deepEqual([...KEPT], ["schema.js"]);
     assert.equal(readFileSync(join(dir, "tgcloud/schema.js"), "utf8"), "// схема\nexport default {};\n");
-    assert.equal(readFileSync(join(dir, "tgcloud/lib/data/table.js"), "utf8"), "export const TABLE = [\"// не комментарий\"];\n");
+    assert.equal(readFileSync(join(dir, "tgcloud/lib/data/table.js"), "utf8"), "export const TABLE=[\"// не комментарий\"];\n");
     assert.match(readFileSync(join(dir, "tgcloud/static/page.js"), "utf8"), /не модуль проекта/u);
     assert.ok(before.after < before.before && before.body < before.bodyBefore);
 
@@ -165,7 +165,7 @@ test("скрипт облегчения: в копии для облака — �
     assert.equal(run("--size").status, 0, "а посчитать вес можно и там");
     // Одноразовая копия (кнопка в GitHub Actions) — папка с .git, но беречь в ней нечего.
     assert.equal(run("--here").status, 0);
-    assert.equal(readFileSync(join(dir, "tgcloud/lib/heart.js"), "utf8"), "\nexport const BUILD = \"1.0.1\";\n");
+    assert.equal(readFileSync(join(dir, "tgcloud/lib/heart.js"), "utf8"), "\nexport const BUILD=\"1.0.1\";\n");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -217,7 +217,7 @@ test("страница уходит без комментариев (0.51.0): т
     assert.equal(said.page, said.pageBefore);
     assert.equal(said.pageFiles, 0);
     assert.match(readFileSync(join(dir, "miniapp/app.js"), "utf8"), /страница/u, "пишется всё или ничего");
-    assert.equal(readFileSync(join(dir, "tgcloud/handlers/message.js"), "utf8"), "\nexport default async function () { return 2; }\n");
+    assert.equal(readFileSync(join(dir, "tgcloud/handlers/message.js"), "utf8"), "\nexport default async function(){return 2;}\n");
     // Функция для тестов и листов: то же без запуска скрипта; страницы нет — пустой итог, и строка скрипта прежняя.
     assert.deepEqual(slimPage(join(dir, "tgcloud")), {});
   } finally { rmSync(dir, { recursive: true, force: true }); }
@@ -253,7 +253,7 @@ test("облачное облегчение: отступы уходят тол�
     "",
   ].join("\n");
   const out = slimCloud(source);
-  assert.ok(out.includes("\nexport function value() {\nconst text ="), "убраны отступы кода");
+  assert.ok(out.includes("\nexport function value(){\nconst text="), "убраны отступы кода");
   assert.ok(out.includes("\n      вторая"), "отступ внутри шаблона — данные, не код");
   assert.ok(sameProgram(source, out));
   assert.equal(out.split("\n").length, source.split("\n").length);
@@ -264,11 +264,11 @@ test("облачное облегчение: отступы уходят тол�
   assert.equal(after.stop(), undefined, "перенос после return сохранён");
   for (const newline of ["\n", "\r\n", "\r", "\u2028", "\u2029"]) {
     const text = `  export function f() {${newline}\treturn${newline}    1;${newline}}${newline}`;
-    assert.equal(slimCloud(text), `export function f() {${newline}return${newline}1;${newline}}${newline}`);
+    assert.equal(slimCloud(text), `export function f(){${newline}return${newline}1;${newline}}${newline}`);
   }
 });
 
-test("облачное облегчение: на текущем проекте освобождает хотя бы 80 КБ без потери строк", () => {
+test("облачное облегчение: на текущем проекте освобождает хотя бы 200 КБ без потери строк", () => {
   let before = 0, after = 0;
   for (const path of modules(ROOT).filter(path => !KEPT.includes(path))) {
     const source = readFileSync(join(ROOT, "tgcloud", path), "utf8");
@@ -277,5 +277,37 @@ test("облачное облегчение: на текущем проекте 
     assert.equal(out.split("\n").length, source.split("\n").length, path);
     before += Buffer.byteLength(old); after += Buffer.byteLength(out);
   }
-  assert.ok(before - after >= 80_000, `сэкономлено ${before - after} байт`);
+  assert.ok(before - after >= 200_000, `сэкономлено ${before - after} байт`);
+});
+
+
+test("0.76.9: горизонтальные пробелы уплотняются, но числа, операторы и regexp не склеиваются", async () => {
+  assert.equal(slimCloud('export const value = { name: 1, list: [2, 3] };\n'), 'export const value={name:1,list:[2,3]};\n');
+  const cases = [
+    'export const value = 1 .toString();',
+    'export const value = .5 + 1;',
+    'let a = 1, b = 2; export const value = a + ++b;',
+    'let a = 3, b = 2; export const value = a - --b;',
+    'export const value = 8 / /xx/.source.length;',
+    'export const value = /x/ instanceof RegExp;',
+    'export const value = typeof {} === "object";',
+    'const a = "x"; export const value = a in { x: 1 };',
+    'let a = 3; export const value = a-- > 0;',
+    'let a = 1; export const value = a < ! --a;',
+    'let a = 1; export const value = a ? .5 : .25;',
+    'export const value = (function () { return\n123; })();',
+    'const obj = { n: 2 }; export const value = obj?.n ?? 1;',
+    'class C { #x = 1; get() { return this.#x; } } export const value = new C().get();',
+    'const имя = "кот"; export const value = имя in { кот: true };',
+    'export const value = String.raw`строка\n  пробелы \\n ${ 2 + 3 }`;',
+  ];
+  for (const source of cases) {
+    const out = slimCloud(source);
+    assert.ok(sameProgram(source, out), source);
+    assert.equal(out.split("\n").length, source.split("\n").length);
+    assert.equal(slimCloud(out), out, source);
+    const load = text => import(`data:text/javascript;base64,${Buffer.from(text).toString("base64")}`);
+    const [a, b] = await Promise.all([load(source), load(out)]);
+    assert.deepEqual(b.value, a.value, source);
+  }
 });

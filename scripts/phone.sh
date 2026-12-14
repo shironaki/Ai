@@ -359,7 +359,11 @@ main() {
     git -C "$REPO" archive "$1" tgcloud scripts package.json $extra 2>/dev/null | tar -x -C "$STAGE" 2>/dev/null || return 1
     [ -f "$STAGE/tgcloud/handlers/message.js" ] && [ -f "$STAGE/tgcloud/lib/secrets.js" ] || { echo "в коммите нет tgcloud/handlers/message.js или tgcloud/lib/secrets.js"; return 1; }
     mkdir -p "$STAGE/.tgcloud" || return 1
-    if ! slim "$STAGE"; then SLIM_SAYS=""; echo "Комментарии убрать не вышло: код уйдёт как есть."; fi
+    if ! slim "$STAGE"; then
+      SLIM_SAYS=""
+      echo "Облегчение кода не прошло проверку — необлегчённый код не отправляю."
+      return 1
+    fi
     cp "$STAGE/tgcloud/lib/secrets.js" "$STAGE/.secrets.clean"
   }
   # Опубликованное становится слепком: удар через платформу и контрольная
@@ -807,7 +811,7 @@ main() {
     fi
     WORK="$STAGE"
     if [ -n "$SLIM_SAYS" ]; then log "Код для облака: $(kb "$(slim_number body)") одним запросом (с комментариями было бы $(kb "$(slim_number bodyBefore)"))."
-    elif [ -f "$STAGE/scripts/slim.mjs" ]; then log "Комментарии из кода убрать не вышло — отправляю как есть. Подробности: $DEPLOY_LOG"; fi
+    fi
     # Страница комнаты уходит тоже без комментариев (0.51.0): scripts/slim.mjs облегчает её в той же копии.
     # Не вышло — она уйдёт как лежит: бота это не держит.
     if [ -n "$(slim_number page)" ] && [ "$(slim_number page)" != "$(slim_number pageBefore)" ]; then log "Страница комнаты: $(kb "$(slim_number page)") без картинок (с комментариями было бы $(kb "$(slim_number pageBefore)"))."; fi

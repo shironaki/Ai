@@ -6,6 +6,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { slimCloud } from "../scripts/slim.mjs";
 import { mkdtempSync, readFileSync, writeFileSync, copyFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -781,6 +782,13 @@ test("публикация: секреты вписываются одним с�
   assert.match(filled, /export const AI_API_KEY = "gsk_secret\$&value";/, "ключ со знаками подстановки остался собой");
   assert.match(filled, /export const OWNER_TG_ID = "4242";/);
   assert.match(filled, /export const AI_EXTRA_KEYS = \{"gigachat":"basic=="\};/);
+
+  // 0.76.9: при уплотнении « = » становится «=». Секреты должны вписаться и туда.
+  writeFileSync(file, slimCloud(readFileSync(new URL("../tgcloud/lib/secrets.js", import.meta.url), "utf8")));
+  const packed = run({ AI_PROVIDER_KEY: "packed-key-$&value", OWNER_TG_ID: "4242", AI_EXTRA_KEYS: '{"gigachat":"basic=="}' }, ["--require-key"]);
+  assert.doesNotMatch(packed, /packed-key|basic==|4242/u);
+  assert.match(readFileSync(file, "utf8"), /AI_API_KEY = "packed-key-\$&value";/u);
+  assert.match(readFileSync(file, "utf8"), /AI_EXTRA_KEYS = \{"gigachat":"basic=="\};/u);
 
   // Публикация без ключа останавливается; будильник — только предупреждает.
   assert.throws(() => run({}, ["--require-key"]));

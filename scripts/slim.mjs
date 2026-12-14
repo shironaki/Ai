@@ -14,7 +14,7 @@
  * шаблона или регулярного выражения комментарием не является. Облегчённый текст
  * разбирается ещё раз и сверяется с исходным лексема за лексемой, вместе с
  * переносами строк между ними (от них зависит расстановка «;»). Не сошлось —
- * ошибка, и ни один файл не тронут. Для облака затем убираются отступы между лексемами
+ * ошибка, и ни один файл не тронут. Для облака затем уплотняются пробелы между лексемами
  * (slimCloud), но не внутри строк или шаблонов. Номера строк сохраняются: на месте
  * комментария остаются его переносы, так что строка в сообщении об ошибке из
  * облака — та же, что в репозитории.
@@ -97,23 +97,49 @@ export function slim(source) {
 }
 
 /**
- * Облачная копия: после комментариев убираются отступы, но только МЕЖДУ лексемами.
+ * Облачная копия: после комментариев уплотняются пробелы только МЕЖДУ лексемами.
  * Строки, сырые части шаблонов (включая String.raw) и регулярные выражения неизменны.
  * Все переносы сохраняются буквально: ASI и номера строк остаются прежними.
  * Страница пока использует прежний slim: её облегчение — отдельное изменение.
  */
+// Если убрать разделитель, эти сочетания стали бы другим оператором или комментарием.
+const JOINED = ["++", "--", "**", "==", "!=", "<=", ">=", "<<", ">>", "&&", "||", "??", "+=", "-=", "*=", "/=", "%=", "&=", "^=", "|=", "=>", "?.", "...", "//", "/*", "<!--", "-->"];
+const wordToken = token => Boolean(token && (token.type.keyword || ["name", "num", "privateId"].includes(token.type.label)));
+
+/** Нужен ли разделитель между двумя лексемами: имена, числа, флаги regexp, операторы. */
+function needsSpace(previous, token, tail, head) {
+  if (!previous || token.type.label === "eof") return false;
+  if (wordToken(previous) && wordToken(token)) return true;
+  if (previous.type.label === "regexp" && wordToken(token)) return true;
+  if (previous.type.label === "num" && head.startsWith(".")) return true;
+  if (previous.type.label === "." && token.type.label === "num") return true;
+  const joined = tail + head;
+  return JOINED.some(operator => {
+    for (let at = Math.max(0, tail.length - operator.length + 1); at < tail.length; at += 1) {
+      if (at + operator.length > tail.length && joined.startsWith(operator, at)) return true;
+    }
+    return false;
+  });
+}
+
 export function slimCloud(source) {
   const text = slim(source);
   const { tokens } = read(text);
-  let out = "", at = 0;
+  let out = "", at = 0, previous = null;
   for (const token of tokens) {
-    let gap = text.slice(at, token.start).replace(/([\n\r\u2028\u2029])[ \t]+/gu, "$1");
-    if (at === 0) gap = gap.replace(/^[ \t]+/u, "");
-    out += gap + text.slice(token.start, token.end);
+    const raw = text.slice(token.start, token.end);
+    const gap = text.slice(at, token.start);
+    // Только промежутки МЕЖДУ лексемами: внутри строк/шаблонов не трогаем ни байта.
+    // Все пять видов переносов сохраняются буквально, включая CRLF.
+    if (BREAK.test(gap)) out += gap.replace(/[^\r\n\u2028\u2029]/gu, "");
+    else if (gap && needsSpace(previous, token, out.slice(-4), raw.slice(0, 4))) out += " ";
+    out += raw;
     at = token.end;
+    previous = token;
   }
   out += text.slice(at);
-  if (!sameProgram(text, out)) throw new Error("после удаления отступов программа изменилась");
+  // Разделители — осторожное правило, не доказательство. Последнее слово — у разбора.
+  if (!sameProgram(text, out)) throw new Error("после уплотнения пробелов программа изменилась");
   return out;
 }
 

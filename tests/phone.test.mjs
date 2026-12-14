@@ -1019,3 +1019,23 @@ test("0.67.0: схема базы — шаг повторяется; в вест
     assert.match(box.state("published"), /\n2\.0\.0\n/u);
   } finally { box.clean(); }
 });
+
+
+test("0.76.9: упаковка не прошла сверку — сырая копия не уходит, прежняя сборка остаётся", { skip }, () => {
+  const box = sandbox();
+  try {
+    const first = box.run("once");
+    assert.match(first.out, /Сборка 1\.0\.0 опубликована/u);
+    const before = box.cli().length;
+    writeFileSync(join(box.seed, "scripts/slim.mjs"), 'console.error("Не удалось сверить программу"); process.exit(1);\n');
+    box.commit("1.0.1");
+    const failed = box.run("once");
+    assert.match(failed.out, /копия кода для облака не собралась/u);
+    assert.doesNotMatch(failed.out, /Сборка 1\.0\.1 опубликована/u);
+    const sent = box.cli().slice(before);
+    assert.ok(!sent.some(item => item.where === "stage" && ["run", "push"].includes(item.args[0])), "не репетировать и не публиковать сырую копию");
+    assert.match(box.state("published"), /\n1\.0\.0\n/u);
+    assert.match(box.state("deploy.log"), /необлегчённый код не отправляю/u);
+    assert.ok(!existsSync(join(box.home, ".heart/stage")), "неудачная копия убрана");
+  } finally { box.clean(); }
+});
