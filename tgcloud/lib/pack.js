@@ -11,7 +11,9 @@
  * три пары, которые дороги именно в запросе: кавычка `"` (в JSON-запросе она идёт как `\"` — два байта, а в
  * словаре их десятки тысяч), длинное тире и ёлочки. Их пары — знаки, которых в словаре почти нет.
  *
- * Модуль словаря хранит одну строку: JSON списка тем, пропущенный через `swap`. `unpack` возвращает список.
+ * Модуль словаря хранит одну строку. С 0.76.10 префикс !1 и перенос обозначают структурный формат:
+ * [имя, вызовы или 0, шаблоны или 0, строки]. Строка без пометок хранится текстом, с пометками — парой.
+ * JSON пропущен через `swap`; `unpack` восстанавливает прежние объекты n/w/p/l. Старый JSON тоже читается.
  * Платформе тут нечего не поддержать: `charCodeAt`, `String.fromCharCode`, `JSON.parse` и типизированный массив.
  *
  * Таблицу менять нельзя без пересборки словаря (`npm run phrases`): тест `tests/phrases.test.mjs` сверяет
@@ -50,8 +52,39 @@ export function swap(text) {
 /** Значение → упакованный текст (JSON с переставленными знаками). */
 export const pack = (value) => swap(JSON.stringify(value));
 
-/** Упакованный текст → значение. */
-export const unpack = (text) => JSON.parse(swap(text));
+/** Префикс структурного словаря; обычный pack/unpack остаётся общим JSON-кодеком. */
+export const SECTION_FORMAT = "!1\n";
+const listOf = (value, check) => Array.isArray(value) && Array.from(value).every(check);
+const strings = value => listOf(value, item => typeof item === "string");
+const badSection = () => { throw new Error("повреждена структура словаря"); };
+
+/** Не терять будущие поля молча: изменение схемы требует нового формата. */
+function checkSection(section) {
+  if (!section || Object.keys(section).sort().join(",") !== "l,n,p,w" || typeof section.n !== "string" || !strings(section.w) || !strings(section.p) || !Array.isArray(section.l)
+    || !listOf(section.l, line => strings(line) && line.length === 2)) badSection();
+  return section;
+}
+
+/** Тема → строка JSON без повторяемых ключей, пустых списков и пустых пометок. */
+export function packSection(section) {
+  const { n, w, p, l } = checkSection(section);
+  return pack([n, w.length ? w : 0, p.length ? p : 0, l.map(([tag, text]) => tag ? [tag, text] : text)]);
+}
+
+/** Упакованный текст → значение; прежние модули словаря читаются без пересборки. */
+export function unpack(text) {
+  const source = String(text);
+  if (!source.startsWith("!")) return JSON.parse(swap(source));
+  if (!source.startsWith(SECTION_FORMAT)) throw new Error("неизвестный формат словаря");
+  const rows = JSON.parse(swap(source.slice(SECTION_FORMAT.length)));
+  if (!Array.isArray(rows)) badSection();
+  return rows.map(row => {
+    if (!Array.isArray(row) || row.length !== 4 || !Array.isArray(row[3])) badSection();
+    const [n, words, patterns, lines] = row;
+    return checkSection({ n, w: words === 0 ? [] : words, p: patterns === 0 ? [] : patterns,
+      l: lines.map(line => typeof line === "string" ? ["", line] : line) });
+  });
+}
 
 /** Пары таблицы — для тестов: одинаковой длины и без повторов. */
 export const PAIRS = Object.freeze([FROM, TO]);

@@ -19,13 +19,14 @@
  * `tgcloud/lib/pack.js`: русские буквы — латинскими, кавычка — решёткой. Словарь в запросе стал легче на 377 КБ
  * (docs/IDEAS.md, «Вес кода для облака», рычаг 2). Читать собранное глазами незачем: правится документ, а
  * проверить тему можно так: `node scripts/say.mjs "привет"`. Одна тема — одна строка модуля, чтобы правка одной
- * темы меняла в истории одну строку.
+ * темы меняла в истории одну строку. С 0.76.10 формат !1 убирает повторяемые ключи и пустые пометки:
+ * unpack восстанавливает прежние n/w/p/l, строки не сокращаются.
  */
 import { readFileSync, writeFileSync, existsSync, rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { parseCatalogue } from "../tgcloud/lib/catalogue.js";
-import { pack } from "../tgcloud/lib/pack.js";
+import { packSection, SECTION_FORMAT } from "../tgcloud/lib/pack.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 export const SOURCE = join(ROOT, "PHRASES.txt");
@@ -49,14 +50,14 @@ export const literal = (text) => `\`${String(text).replace(/\\/gu, "\\\\").repla
 export function build(text) {
   const { sections, errors } = parseCatalogue(text);
   if (errors.length) throw new Error(`В PHRASES.txt есть ошибки:\n${errors.map(item => `  • ${item}`).join("\n")}`);
-  const rows = sections.map(section => pack(section));
+  const rows = sections.map(packSection);
   const weights = rows.map(row => Buffer.byteLength(row) + 2);
   const half = weights.reduce((sum, weight) => sum + weight, 0) / 2;
   let cut = 0;
   for (let sum = 0; cut < rows.length && sum < half; cut += 1) sum += weights[cut];
   const halves = [rows.slice(0, cut), rows.slice(cut)];
   return Object.fromEntries(PARTS.map((name, index) => [name,
-    `/**\n * Словарный запас Аи, часть ${index + 1} из ${PARTS.length}. Собрано из PHRASES.txt командой «npm run phrases».\n * Руками не править: правится документ, этот файл пересобирается.\n * Текст упакован (lib/pack.js): русские буквы записаны латинскими, кавычки — решётками; так словарь вдвое легче для облака.\n * Одна строка — одна тема. Прочесть: unpack(PART).\n */\nexport const PART = ${literal(`[\n${halves[index].join(",\n")}\n]`)};\n`]));
+    `/**\n * Словарный запас Аи, часть ${index + 1} из ${PARTS.length}. Собрано из PHRASES.txt командой «npm run phrases».\n * Руками не править: правится документ, этот файл пересобирается.\n * Текст упакован (lib/pack.js): русские буквы записаны латинскими, кавычки — решётками; так словарь вдвое легче для облака.\n * Формат !1: без повторяемых ключей и пустых пометок; после префикса одна строка — одна тема. Прочесть: unpack(PART).\n */\nexport const PART = ${literal(`${SECTION_FORMAT}[\n${halves[index].join(",\n")}\n]`)};\n`]));
 }
 
 /** Свежее ли собранное: каждый модуль словаря совпадает с тем, что даёт документ, и прежнего единого модуля нет. */

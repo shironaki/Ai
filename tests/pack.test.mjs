@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const { slimCloud } = await import("../scripts/slim.mjs");
 const { swap, pack, unpack, PAIRS } = await import("../tgcloud/lib/pack.js");
 const { build, literal, PARTS, DIRECTORY, SOURCE } = await import("../scripts/phrases.mjs");
 const { parseCatalogue, SECTIONS } = await import("../tgcloud/lib/phrasebook.js");
@@ -55,9 +56,10 @@ test("упаковка: модули словаря — тот же словар
     const file = readFileSync(join(DIRECTORY, name), "utf8"), body = file.slice(file.indexOf("export const PART = "));
     // Одна тема — одна строка: правка темы меняет в истории одну строку модуля.
     const lines = body.split("\n");
-    assert.equal(lines[0], "export const PART = `[");
+    assert.equal(lines[0], "export const PART = `!1");
+    assert.equal(lines[1], "[");
     assert.equal(lines.at(-2), "]`;");
-    rows += lines.length - 3;
+    rows += lines.length - 4;
     // Вне шапки-комментария почти всё — в один байт: кириллицей остались только редкие заглавные, «ъ» и то, что было латиницей.
     const heavy = Buffer.byteLength(body) - body.length;
     assert.ok(heavy < body.length * 0.03, `${name}: лишних байт ${heavy} на ${body.length} знаков`);
@@ -69,4 +71,45 @@ test("упаковка: модули словаря — тот же словар
   const weight = PARTS.reduce((sum, name) => sum + Buffer.byteLength(JSON.stringify(readFileSync(join(DIRECTORY, name), "utf8"))), 0);
   assert.ok(weight < Buffer.byteLength(JSON.stringify(sections)) * 0.7, `словарь в запросе: ${weight} байт`);
   assert.ok(readFileSync(join(ROOT, "tgcloud/lib/phrasebook.js"), "utf8").includes("unpack(FIRST)"));
+});
+
+test("0.76.10: структурный формат обратим, а прежний JSON по-прежнему читается", async () => {
+  const { packSection, SECTION_FORMAT } = await import("../tgcloud/lib/pack.js");
+  assert.equal(typeof packSection, "function");
+  assert.equal(SECTION_FORMAT, "!1\n");
+  const rows = [
+    { n: "__proto__", w: [], p: [], l: [] },
+    { n: "emoji 😏 ёжик ъЪ", w: ["a\"b\\c", "` ${x}", "\u0000\r\n\u2028\u2029"], p: ["^(?:я )(?:\\S+ ){0,4}$"], l: [["", ""], ["хозяин,ночь", "Доброй ночи.\nСпите."], ["", "[a,b] и {ты|вы}"]] },
+  ];
+  const encoded = SECTION_FORMAT + `[\n${rows.map(packSection).join(",\n")}\n]`;
+  assert.deepEqual(unpack(encoded), rows);
+  assert.deepEqual(unpack(SECTION_FORMAT + pack([])), []);
+  assert.deepEqual(unpack(pack(rows)), rows, "старые опубликованные данные читаются новым декодером");
+  assert.equal(rows[0].n, "__proto__", "сборщик не меняет исходные объекты");
+});
+
+test("0.76.10: неизвестный формат и повреждённая структура не превращаются в пустой словарь", async () => {
+  const { packSection, SECTION_FORMAT } = await import("../tgcloud/lib/pack.js");
+  assert.equal(typeof packSection, "function");
+  assert.throws(() => unpack("!2\n" + pack([])), /формат/u);
+  for (const value of [null, {}, [null], [["имя", 0, 0]], [["имя", 1, 0, []]], [["имя", [1], 0, []]], [["имя", 0, {}, []]], [["имя", 0, 0, [5]]], [["имя", 0, 0, [["tag", "text", "extra"]]]]]) {
+    assert.throws(() => unpack(SECTION_FORMAT + pack(value)), /словар/u, JSON.stringify(value));
+  }
+  const good = { n: "имя", w: [], p: [], l: [["", "текст"]] };
+  for (const value of [{ ...good, future: "не потерять" }, { ...good, w: null }, { ...good, l: [[0, "текст"]] }, { ...good, w: new Array(2) }, { ...good, l: new Array(2) }]) {
+    assert.throws(() => packSection(value), /словар/u);
+  }
+});
+
+test("0.76.10: весь корпус сохраняет порядок и все поля, экономия с полным декодером хотя бы 40 КБ", async () => {
+  const { packSection, SECTION_FORMAT } = await import("../tgcloud/lib/pack.js");
+  assert.equal(typeof packSection, "function");
+  const { sections } = parseCatalogue(readFileSync(SOURCE, "utf8"));
+  const old = `[\n${sections.map(pack).join(",\n")}\n]`;
+  const next = SECTION_FORMAT + `[\n${sections.map(packSection).join(",\n")}\n]`;
+  assert.deepEqual(unpack(next), sections);
+  const cost = text => Buffer.byteLength(JSON.stringify(literal(text)));
+  // Консервативно вычитаем ВЕСЬ нынешний декодер, а не только добавленные строки.
+  const decoder = Buffer.byteLength(JSON.stringify(slimCloud(readFileSync(join(ROOT, "tgcloud/lib/pack.js"), "utf8"))));
+  assert.ok(cost(old) - cost(next) - decoder >= 40_000, `чистая экономия не меньше ${cost(old) - cost(next) - decoder} Б`);
 });
