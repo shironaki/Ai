@@ -731,6 +731,10 @@ export function demoLook(hour = 12, params = {}) {
   // Полдень и раньше — не названный час, а путаница: сердце такой час прижимает к своему вечеру (`BED_SPAN`), и
   // витрина делает то же самое (0.76.4, найдено при проверке краёв). Верхняя граница — «без десяти полночь»: позже
   // это уже утро, как у сердца.
+  // 0.76.7: названный подъём. Сердце шлёт `hours.wake`, а витрина поле читала и выбрасывала: при «утро в 10:00»
+  // вставала в 7:00, при 5:00 — спала до семи.
+  const wakeRaw = params.hours?.wake, wakeWas = wakeRaw == null || wakeRaw === "" ? NaN : Number(wakeRaw);
+  const wakeNamed = Number.isFinite(wakeWas) && wakeWas >= 0 && wakeWas < 12 * 60 ? wakeWas : null;
   const bedRaw = params.hours?.bed, bedWas = bedRaw == null || bedRaw === "" ? NaN : Number(bedRaw);
   // Сутки те же, что у `at`: часы нормируются, поэтому 0:30 и 1470 (24:30 у сердца) — одно и то же.
   const bed = Number.isFinite(bedWas) ? ((bedWas % (24 * 60)) + 24 * 60) % (24 * 60) : NaN;
@@ -749,12 +753,18 @@ export function demoLook(hour = 12, params = {}) {
   // `DEMO_DAY` считает в часах, а `at` — в минутах: переводим часы в минуты, чтобы 14:00 не оказалось после 23:00.
   const late = named != null ? named - 23 * 60 : 0;
   const when = (from) => {
+    // Подъём (0.76.7): до названного часа — сон, после — её день, как у сердца.
+    if (wakeNamed != null && from < 8) return from === 0 ? 0 : wakeNamed;
     const hour = from >= 18 && named != null ? from + late / 60 : from;
     return from >= 23 && named != null ? named : Math.round(hour * 60);
   };
   const block = ([...DEMO_DAY].reverse().find(([from]) => when(from) <= at)) ?? DEMO_DAY[0];
+  // Пока она не встала — сон: иначе блок «утро» (8:00) перебил бы названный подъём в 10:00 (0.76.7).
+  const asleep = wakeNamed != null && at < wakeNamed;
   // Третий элемент (0.72.11) — мимика состояния с одним шагом: у «дрёмы» — «клюёт носом», как у сердца.
-  const [key, steps, face] = PARTS.includes(params.part) ? DEMO_HER[part] : [block[1], block[2], block[3]];
+  const [key, steps, face] = PARTS.includes(params.part) ? DEMO_HER[part]
+    : asleep ? [DEMO_HER["ночь"][0], DEMO_HER["ночь"][1]]
+    : [block[1], block[2], block[3]];
   const dozing = face === "drowsy";
   const from = timed && !dozing ? Math.floor(((hour - block[0]) * 60 + minute) / 10) % steps.length : 0;
   const beats = [...steps.slice(from), ...steps.slice(0, from)];
