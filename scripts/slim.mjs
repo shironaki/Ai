@@ -14,7 +14,8 @@
  * шаблона или регулярного выражения комментарием не является. Облегчённый текст
  * разбирается ещё раз и сверяется с исходным лексема за лексемой, вместе с
  * переносами строк между ними (от них зависит расстановка «;»). Не сошлось —
- * ошибка, и ни один файл не тронут. Номера строк сохраняются: на месте
+ * ошибка, и ни один файл не тронут. Для облака затем убираются отступы между лексемами
+ * (slimCloud), но не внутри строк или шаблонов. Номера строк сохраняются: на месте
  * комментария остаются его переносы, так что строка в сообщении об ошибке из
  * облака — та же, что в репозитории.
  *
@@ -96,6 +97,27 @@ export function slim(source) {
 }
 
 /**
+ * Облачная копия: после комментариев убираются отступы, но только МЕЖДУ лексемами.
+ * Строки, сырые части шаблонов (включая String.raw) и регулярные выражения неизменны.
+ * Все переносы сохраняются буквально: ASI и номера строк остаются прежними.
+ * Страница пока использует прежний slim: её облегчение — отдельное изменение.
+ */
+export function slimCloud(source) {
+  const text = slim(source);
+  const { tokens } = read(text);
+  let out = "", at = 0;
+  for (const token of tokens) {
+    let gap = text.slice(at, token.start).replace(/([\n\r\u2028\u2029])[ \t]+/gu, "$1");
+    if (at === 0) gap = gap.replace(/^[ \t]+/u, "");
+    out += gap + text.slice(token.start, token.end);
+    at = token.end;
+  }
+  out += text.slice(at);
+  if (!sameProgram(text, out)) throw new Error("после удаления отступов программа изменилась");
+  return out;
+}
+
+/**
  * Что уходит в облако из `lib/`: только то, что живёт там. `settings.js` читает файл с телефона — в облаке его нет,
  * платформа такой импорт не поддержит. И это не потеря: сердцу ключи ВК не нужны, их читают скрипты телефона
  * (`scripts/vk-bot.mjs`), которые берут этот модуль из репозитория. Так же устроены тесты публикации и двери: в
@@ -136,7 +158,7 @@ export function slimProject(root, { write = true } = {}) {
   for (const path of modules(root)) {
     const text = readFileSync(join(root, "tgcloud", path), "utf8");
     before[path] = text;
-    try { after[path] = KEPT.includes(path) ? text : slim(text); } catch (error) { throw new Error(`${path}: ${error.message}`); }
+    try { after[path] = KEPT.includes(path) ? text : slimCloud(text); } catch (error) { throw new Error(`${path}: ${error.message}`); }
   }
   const weigh = (map) => Object.values(map).reduce((sum, code) => sum + Buffer.byteLength(code), 0);
   // Пишется всё или ничего: сверка каждого модуля уже прошла.

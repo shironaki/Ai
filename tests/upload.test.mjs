@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
-const { slim, sameProgram, modules, runBody, KEPT, slimPage, pageFiles } = await import("../scripts/slim.mjs");
+const { slim, slimCloud, sameProgram, modules, runBody, KEPT, slimPage, pageFiles } = await import("../scripts/slim.mjs");
 
 /**
  * Пределы — не «сколько берёт облако» (этого никто не сказал), а «сколько заведомо проходило»:
@@ -84,7 +84,7 @@ test("облегчение: каждый модуль проекта читае�
   // Данные игр — одним модулем (0.49.1): пять прежних файлов в коде не лежат.
   assert.ok(paths.includes("lib/data/games.js"));
   for (const old of ["words", "riddles", "animals", "quest", "party"]) assert.ok(!paths.includes(`lib/data/${old}.js`), `lib/data/${old}.js сложен в lib/data/games.js`);
-  const heart = readFileSync(join(ROOT, "tgcloud/lib/heart.js"), "utf8"), light = slim(heart);
+  const heart = readFileSync(join(ROOT, "tgcloud/lib/heart.js"), "utf8"), light = slimCloud(heart);
   assert.equal(light.split("\n").length, heart.split("\n").length);
   assert.match(light, /^export const BUILD = "\d+\.\d+\.\d+";$/mu);
   assert.ok(sameProgram(heart, light), "та же программа, и комментариев в ней не осталось");
@@ -98,7 +98,7 @@ test("сторож веса: запрос репетиции и каждый м�
   let before = 0, after = 0;
   for (const path of modules(ROOT)) {
     const text = readFileSync(join(ROOT, "tgcloud", path), "utf8");
-    light[path] = KEPT.includes(path) ? text : slim(text);
+    light[path] = KEPT.includes(path) ? text : slimCloud(text);
     before += Buffer.byteLength(text);
     after += Buffer.byteLength(light[path]);
     assert.ok(Buffer.byteLength(light[path]) <= MODULE_LIMIT, `${path}: ${Buffer.byteLength(light[path])} байт после облегчения — больше ${MODULE_LIMIT}. Разделите модуль`);
@@ -110,6 +110,7 @@ test("сторож веса: запрос репетиции и каждый м�
   assert.ok(after < before * 0.9, `комментарии — заметная часть кода: ${before} → ${after} байт`);
   assert.ok(body <= BODY_LIMIT, `в облако одним запросом уходит ${body} байт — больше ${BODY_LIMIT}. Облегчайте код (docs/IDEAS.md, «Вес кода для облака»), предел не поднимать`);
   assert.ok(body > 1_000_000, "счёт не пустой: в запросе весь код");
+  assert.ok(body <= BODY_LIMIT - 50_000, `запас ${BODY_LIMIT - body} байт — меньше 50 КБ: нужен следующий рычаг облегчения, а не ужим заметок по одной`);
   // Сам счёт: тело — карта «модуль без .js → текст» одним JSON, как у `tgcloud run`.
   assert.equal(runBody({ "handlers/message.js": "export default 1;\n" }), Buffer.byteLength("{\"module\":\"handlers/message\",\"sources\":{\"handlers/message\":\"export default 1;\\n\"},\"args\":{\"chat\":{\"id\":1,\"type\":\"private\"},\"from\":{\"id\":1},\"text\":\"/start\"},\"ctx\":{\"testRun\":true}}"));
 });
@@ -230,4 +231,51 @@ test("страница проекта облегчается целиком: к�
   const said = slimPage(ROOT, { write: false });
   assert.equal(said.pageError, undefined);
   assert.equal(said.pageFiles, 5);
+});
+
+
+test("облачное облегчение: отступы уходят только между лексемами, строки и String.raw побайтно прежние", async () => {
+  const source = [
+    "  // шапка",
+    "  export function value() {",
+    "    const text = String.raw`первая",
+    "      вторая \\n ${",
+    "        2 + 3",
+    "      } конец`;",
+    "    const str = '  пробелы внутри строки  ';",
+    "    const re = /  [a-z]+  /u;",
+    "    return [text, str, re.source];",
+    "  }",
+    "  export function stop() {",
+    "    return // ASI",
+    "      123;",
+    "  }",
+    "",
+  ].join("\n");
+  const out = slimCloud(source);
+  assert.ok(out.includes("\nexport function value() {\nconst text ="), "убраны отступы кода");
+  assert.ok(out.includes("\n      вторая"), "отступ внутри шаблона — данные, не код");
+  assert.ok(sameProgram(source, out));
+  assert.equal(out.split("\n").length, source.split("\n").length);
+  assert.equal(slimCloud(out), out, "повторное облегчение ничего не меняет");
+  const load = text => import(`data:text/javascript;base64,${Buffer.from(text).toString("base64")}`);
+  const [before, after] = await Promise.all([load(source), load(out)]);
+  assert.deepEqual(after.value(), before.value());
+  assert.equal(after.stop(), undefined, "перенос после return сохранён");
+  for (const newline of ["\n", "\r\n", "\r", "\u2028", "\u2029"]) {
+    const text = `  export function f() {${newline}\treturn${newline}    1;${newline}}${newline}`;
+    assert.equal(slimCloud(text), `export function f() {${newline}return${newline}1;${newline}}${newline}`);
+  }
+});
+
+test("облачное облегчение: на текущем проекте освобождает хотя бы 80 КБ без потери строк", () => {
+  let before = 0, after = 0;
+  for (const path of modules(ROOT).filter(path => !KEPT.includes(path))) {
+    const source = readFileSync(join(ROOT, "tgcloud", path), "utf8");
+    const old = slim(source), out = slimCloud(source);
+    assert.ok(sameProgram(source, out), path);
+    assert.equal(out.split("\n").length, source.split("\n").length, path);
+    before += Buffer.byteLength(old); after += Buffer.byteLength(out);
+  }
+  assert.ok(before - after >= 80_000, `сэкономлено ${before - after} байт`);
 });

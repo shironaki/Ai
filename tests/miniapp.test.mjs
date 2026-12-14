@@ -1590,7 +1590,7 @@ test("страница 0.41.0: позы, погладить, коробка, с�
   assert.equal(logic.demoLook(13, { sky: "snow" }).sky, "snow");
   assert.equal(logic.demoLook(13, {}).sky, "rain");
   assert.ok(logic.demoLook(13, {}).box.line);
-  assert.equal(logic.PAGE, "33");
+  assert.equal(logic.PAGE, "34");
 });
 
 test("адрес страницы: телефон называет его с пробуждением — сердце запоминает, ставит кнопку в меню и говорит о комнате в «статус»", async () => {
@@ -2711,7 +2711,7 @@ test("0.67.0–0.68.0: строки комнаты её голосом (идея
   let total = 0;
   for (const name of names) {
     const file = readFileSync(new URL(`${name}.js`, folder), "utf8");
-    assert.match(file, /^\/\/ Строка Аи «[^\n]+»: её голос \(сборка 0\.\d+\.\d+\), собрана командой «python3 scripts\/say-lines\.py»\. Руками не править\.\nexport default \{ text: "[^\n]+", ms: \d+, src: "data:audio\/mpeg;base64,[A-Za-z0-9+/]+=*" \};\n$/u, name);
+    assert.match(file, /^\/\/ Строка Аи «[^\n]+»: её голос \(сборка 0\.\d+\.\d+(?:, voice-06)?\), собрана командой «python3 scripts\/(?:say-lines|voice-single)\.py»\. Руками не править\.\nexport default \{ text: "[^\n]+", ms: \d+, src: "data:audio\/mpeg;base64,[A-Za-z0-9+/]+=*" \};\n$/u, name);
     const line = (await import(`../miniapp/say/${name}.js`)).default;
     assert.ok(file.startsWith(`// Строка Аи «${line.text}»`), name);
     assert.ok(may.has(line.text), `${name}: строки «${line.text}» нет среди строк комнаты — страница её не найдёт`);

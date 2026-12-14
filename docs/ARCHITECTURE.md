@@ -1488,3 +1488,15 @@ build, side_effects: "none" }` — без чтения и записи.
 | Проверки | `tests/door.test.mjs` (посредник сам по себе), `tests/phone.test.mjs` (режим `door`: с поддельным посредником — порядок шагов и остановки; с настоящим — от начала до конца) |
 | Посты двери без звука | `createDoor` → `send` в `tgcloud/lib/bridge.js`: `disable_notification: true` |
 | Канал моста — не дверь | сердце: `busy` в `createDoor` (`tgcloud/lib/bridge.js`), в `heart.js` — `busy: [config.ABILITIES_CHANNEL_ID]`; посредник: `busyOf` в `scripts/door-client.mjs` (канал моста из `config.js` и `ALARM_CHAT_ID` из ключей) |
+
+
+## Что добавила 0.76.8: где что лежит
+
+- `scripts/slim.mjs`: `slimCloud` — отступы убираются между лексемами только для
+  облачной копии. Схема базы и облегчение страницы не меняются. Номера строк
+  сохраняются; сверка `sameProgram` обязательна, запись — только после всех модулей.
+- `tests/upload.test.mjs`: тесты семантики/шаблонов и минимальный резерв 50 КБ.
+- `AGENTS.md`, `docs/VOICE.md`: её выбранный голос `voice-06` и рецепт.
+- `scripts/voice-single.py`: одиночные записи с манифестом, добавление без пересборки
+  старых; десять новых модулей в `miniapp/say/`, всего 528 записанных строк.
+- `tests/voice-tools.test.mjs`: выбранный голос, манифест, новые ключи и тексты.
