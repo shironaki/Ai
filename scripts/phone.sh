@@ -92,7 +92,7 @@ main() {
   # Имя — заглавные латинские буквы, цифры и «_»: всё остальное — не настройка,
   # а, скорее всего, ключ, вставленный отдельной строкой. Такие строки не
   # читаются, а их номера запоминаются для проверки (сам текст — никогда).
-  local UNREAD=""
+  local UNREAD="" FILE_ENV_NAMES=""
   load_env() {
     local file="$1" line key value n=0
     [ -f "$file" ] || return 1
@@ -111,6 +111,7 @@ main() {
         \'*\') value="${value#\'}"; value="${value%\'}" ;;
         \"*\") value="${value#\"}"; value="${value%\"}" ;;
       esac
+      FILE_ENV_NAMES="$FILE_ENV_NAMES $key"
       export "$key=$value"
     done < "$file"
     return 0
@@ -120,6 +121,19 @@ main() {
   UNREAD=""
   local HAVE_ENV=0
   load_env "$ENV_FILE" && HAVE_ENV=1
+
+  # Дочерний ВК получает свежую копию файла, а не экспорт прошлого запуска.
+  # Подоболочка не меняет настройки работающего публикатора; удалённые строки
+  # не остаются в окружении ребёнка. Значения ключей никогда не выводятся.
+  run_vk() (
+    local name
+    for name in $FILE_ENV_NAMES; do unset "$name"; done
+    FILE_ENV_NAMES=""
+    load_env "$HOME/.heart-alarm.env" || true
+    load_env "$ENV_FILE" || true
+    export HEART_ENV="$ENV_FILE" HEART_SETTINGS_RELOADED=1
+    node "$REPO/scripts/vk-bot.mjs" "$@"
+  )
 
   # За какой веткой следить. Строка HEART_BRANCH — главное слово. Нет её —
   # ветка, с которой склонирована папка, а не main: в main этого скрипта может
@@ -1577,7 +1591,7 @@ EOF
       command -v termux-wake-lock > /dev/null 2>&1 && termux-wake-lock
       sync || true
       if [ "${VK_ARG:-}" = "check" ] || [ "${VK_ARG:-}" = "проверка" ]; then
-        node "$REPO/scripts/vk-bot.mjs" --check
+        run_vk --check
         local checked=$?
         command -v termux-wake-unlock > /dev/null 2>&1 && termux-wake-unlock
         return "$checked"
@@ -1590,14 +1604,14 @@ EOF
       local vk_round=0
       if [ "$SYNC_EVERY" -gt 0 ] && [ "${VK_SYNC:-1}" != "0" ]; then
         while :; do
-          node "$REPO/scripts/vk-bot.mjs"
+          run_vk
           local vk_code=$?
           [ "$vk_code" = 75 ] || { command -v termux-wake-unlock > /dev/null 2>&1 && termux-wake-unlock; return "$vk_code"; }
           vk_round=$((vk_round + 1))
           log "Бот ВК перезапускается на новом коммите (круг $vk_round)."
         done
       fi
-      node "$REPO/scripts/vk-bot.mjs"
+      run_vk
       local vk_code=$?
       command -v termux-wake-unlock > /dev/null 2>&1 && termux-wake-unlock
       return "$vk_code" ;;

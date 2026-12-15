@@ -11,7 +11,7 @@
  */
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { resolve } from "node:path";
 
 /** Файлы настроек телефона: первый — нынешний, второй — прежний будильник (в нём те же имена). */
 export const SETTINGS_FILES = Object.freeze([".heart.env", ".heart-alarm.env"]);
@@ -37,10 +37,10 @@ export function parseSettings(text = "") {
  * Прочитать настройки с телефона и положить их в окружение процесса (не перебивая уже заданное).
  * Возвращает: `{ file, found, unread, loaded, keys }` — какой файл нашли, сколько строк прочитано, какие имена есть.
  */
-export function loadSettings({ env = process.env, home = homedir(), files = SETTINGS_FILES } = {}) {
+export function loadSettings({ env = process.env, home = homedir(), files = env.HEART_ENV ? [resolve(home, env.HEART_ENV), ".heart-alarm.env"] : SETTINGS_FILES } = {}) {
   let file = "", found = false, unread = [], loaded = [];
   for (const name of files) {
-    const path = join(home, name);
+    const path = resolve(home, name);
     let text = null;
     try { text = readFileSync(path, "utf8"); } catch { continue; }
     const parsed = parseSettings(text);
@@ -54,21 +54,29 @@ export function loadSettings({ env = process.env, home = homedir(), files = SETT
   }
   const keys = files.flatMap(name => {
     let text = null;
-    try { text = readFileSync(join(home, name), "utf8"); } catch { return []; }
+    try { text = readFileSync(resolve(home, name), "utf8"); } catch { return []; }
     return Object.keys(parseSettings(text).values);
   });
   return { file, found, unread, loaded, keys: [...new Set(keys)] };
+}
+
+/** Только имена и количества: наличие настройки не доказывает доступ к провайдеру. */
+export function settingsSummary({ settings, env = process.env, spare = { keys: {}, bad: [] } } = {}) {
+  const relevant = name => /^(?:VK_|AI_|KEY_)/u.test(name);
+  const fromFile = settings.loaded.filter(relevant);
+  const inherited = Object.keys(env).filter(name => relevant(name) && String(env[name] ?? "").trim() && !settings.loaded.includes(name)).sort();
+  return `настройки — ${settings.found ? settings.file : "только окружение"}; из файла: ${fromFile.join(", ") || "нет"}; окружение: ${inherited.join(", ") || "нет"}${env.HEART_SETTINGS_RELOADED === "1" ? "; phone.sh перечитал файлы перед запуском" : ""}; запасных ключей принято: ${Object.keys(spare.keys).length}; не приняты: ${spare.bad.join(", ") || "нет"}. Это наличие настроек, не проверка доступа; скажите «проверь мозги»`;
 }
 
 /**
  * Какие имена человек вписывал сам: `~/.heart.env` (и прежний `.heart-alarm.env`). Читаются только имена, значения не
  * нужны — по имени видно, выключал ли он то, что теперь делает бот (0.73.0: «что за VK_TICK=0?»).
  */
-export function filesHaveKeys({ home = homedir(), files = SETTINGS_FILES } = {}) {
+export function filesHaveKeys({ env = process.env, home = homedir(), files = env.HEART_ENV ? [resolve(home, env.HEART_ENV), ".heart-alarm.env"] : SETTINGS_FILES } = {}) {
   const have = new Set();
   for (const name of files) {
     let text = null;
-    try { text = readFileSync(join(home, name), "utf8"); } catch { continue; }
+    try { text = readFileSync(resolve(home, name), "utf8"); } catch { continue; }
     for (const key of Object.keys(parseSettings(text).values)) have.add(key);
   }
   return have;

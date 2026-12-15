@@ -256,6 +256,7 @@ export function stumbleOf(result = {}) {
   if (result.limited) return "limit";
   if (result.gone) return "gone";
   if (result.unpaid) return "payment";
+  if (result.accessDenied) return "access";
   if (result.keyRejected) return "key";
   if (result.code === "provider_network_error") return "network";
   if (Number(result.status) >= 500) return "down";
@@ -425,7 +426,7 @@ export function createAiService({
       return {
         ok: false, code: "provider_http_error", status, limited: status === 429, transient: status === 429 || status >= 500,
         // Ключ авторизации не принят: другая модель этого провайдера не поможет.
-        keyRejected: status === 400 || status === 401 || status === 403,
+        keyRejected: status === 400 || status === 401, accessDenied: status === 403,
         text: `AI-провайдер не выдал токен: ${describeHttpStatus(status)}`,
       };
     }
@@ -814,7 +815,7 @@ export function createAiService({
           return {
             ok: false, code: "provider_http_error", status, limited, gone: gone || denied, unpaid,
             transient: limited || status >= 500,
-            keyRejected: status === 401 || (status === 403 && !denied),
+            keyRejected: status === 401, accessDenied: status === 403 && !denied,
             providerCode: detail.code, providerType: detail.type, contentType: detail.contentType,
             until: Number(until) || 0,
             // Какой лимит и его числа — только для владельца: предел, занято, запрошено.
@@ -864,13 +865,13 @@ export function createAiService({
       const told = () => stumbles.map(({ id: _id, ...rest }) => rest);
       for (const brain of pool) {
         if (tried.length >= MAX_ATTEMPTS) break;
-        // Ключ отвергнут — другая модель того же провайдера не поможет.
+        // Общий запрет доступа/ключа: не повторяем его на соседних моделях в этом запросе.
         if (rejected.has(brain.provider)) continue;
         const result = await ask(brain, { timeout: tried.length ? AI_FALLBACK_TIMEOUT_MS : AI_REQUEST_TIMEOUT_MS });
         tried.push(brain.model);
         if (!result.ok) {
           stumbled(brain, result);
-          if (result.keyRejected) rejected.add(brain.provider);
+          if (result.keyRejected || result.accessDenied) rejected.add(brain.provider);
           continue;
         }
         const choice = result.data?.choices?.[0];

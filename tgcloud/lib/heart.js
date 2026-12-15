@@ -142,10 +142,11 @@ export function rightsFrames(facts = null) {
  * С 0.21.0 сердце говорит о новой сборке само — первым же сообщением; с 0.22.0
  * — сразу после публикации, не дожидаясь, пока ей кто-нибудь напишет.
  */
-export const BUILD = "0.76.10";
+export const BUILD = "0.76.11";
 
 /** Что изменилось в этой сборке — словами для владельца, не списком коммитов. */
 export const RELEASE_NOTES = Object.freeze([
+  "0.76.11 — различаю запрет доступа 403 и отказ ключа 401: в ВК больше не советую публиковать Telegram. При перезапуске ВК перечитываю настройки, включая удалённые ключи. В статусе часов показываю последний удар и интервал, отличаю запуск от долгой паузы. С годовщиной поздравляю один раз: открыткой или утром, если открытки выключены. Словарь пополнился темой о неторопливом чае",
   "0.76.10 — словарь занимает меньше места в облаке: убрана повторная служебная запись, все слова, пометки и ответы сохранены. Ещё десять строк комнаты записаны моим выбранным голосом: усталость и ревность. С кружкой на подоконнике я теперь умею улыбаться. Словарь пополнился темой о тёплой кружке в ладонях",
   "0.76.9 — код для облака стал ещё легче без потери слов и умений. Если упаковка не прошла проверку, телефон больше не отправляет непроверенную копию. Ещё десять строк комнаты записаны моим выбранным голосом: ленточка, Байт и пробуждение. Читая на ковре, я теперь умею улыбаться. Словарь пополнился темой о перечитывании книг",
   "0.76.8 — мой голос закреплён: тот самый, который вы выбрали. Ещё десять строк комнаты записаны им: дела с блокнотом и пробуждение. Перед отправкой кода теперь убираются и отступы — без потери слов и умений, с сохранением номеров строк. Словарь пополнился темой о моём голосе",
@@ -1364,12 +1365,15 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
   /** Насколько точно она сейчас умеет «в срок»: minute, hour или none. */
   async function clockPrecision() {
     const saved = await store.get("heart:clock").catch(() => null);
-    if (!saved?.at || !saved.prev) return { kind: "none", every: 0, at: saved?.at ?? 0 };
-    const every = saved.at - saved.prev;
-    if (now() - saved.at > Math.max(3 * every, 5 * 60_000)) return { kind: "none", every: 0, at: saved.at };
-    // Часовой будильник из Actions — тоже будильник: с ним
-    // напоминание опаздывает, но приходит без единого сообщения от людей.
-    return { kind: every <= 150_000 ? "minute" : every <= 6.5 * 3_600_000 ? "hour" : "none", every, at: saved.at };
+    const at = Number(saved?.at) || 0, prev = Number(saved?.prev) || 0;
+    const observed = at - prev, age = now() - at;
+    const base = { kind: "none", every: 0, at, observed: prev && observed > 0 ? observed : 0, source: String(saved?.kind ?? "") };
+    if (!at) return { ...base, reason: "never" };
+    if (!Number.isFinite(at) || age < 0) return { ...base, at: 0, reason: "invalid" };
+    // После долгой остановки первый свежий удар ещё не доказывает частоту.
+    if (!prev || observed <= 0 || observed > 6.5 * 3_600_000) return { ...base, reason: age <= 5 * 60_000 ? "pending" : "stale" };
+    if (age > Math.max(3 * observed, 5 * 60_000)) return { ...base, reason: "stale" };
+    return { ...base, kind: observed <= 150_000 ? "minute" : "hour", every: observed };
   }
 
   /** Рисование в «статус»: есть ли краски, не отдыхают ли, сколько нарисовано сегодня. */
@@ -1407,9 +1411,15 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
   async function clockLine() {
     // В ВК часов платформы нет: бьёт сам бот (`heart.tick`, scripts/vk-bot.mjs) — пока бьёт, это видно по той же памяти.
     const precision = await clockPrecision();
-    if (precision.kind === "minute") return "будят каждую минуту — напоминания и сводка приходят в срок";
-    if (precision.kind === "hour") return `будят раз в ${spanText(precision.every)} — напоминания могут опоздать на столько же`;
-    return "нет — просыпаюсь только от сообщений";
+    const source = ({ channel: "канал", deploy: "публикация", run: IN_VK ? "цикл ВК" : "прямой запуск" })[precision.source] ?? "не записан";
+    const last = precision.at ? `последний удар ${calendarDate(precision.at, TZ)} ${clock(precision.at)}; источник: ${source}` : "";
+    const interval = precision.every ? `; интервал ${spanText(precision.every)}` : "";
+    if (precision.kind === "minute") return `будят каждую минуту — напоминания и сводка приходят в срок · ${last}${interval}`;
+    if (precision.kind === "hour") return `будят раз в ${spanText(precision.every)} — напоминания могут опоздать на столько же · ${last}${interval}`;
+    if (precision.reason === "never") return "не подтверждён — служебных ударов ещё не видела";
+    if (precision.reason === "invalid") return "не подтверждён — некорректная отметка времени; жду новый служебный удар";
+    if (precision.reason === "pending") return `проверяю после запуска — ${last}; жду следующий удар для определения интервала`;
+    return `удары давно не приходили — ${last}${precision.observed ? `; прежний интервал ${spanText(precision.observed)}` : ""}; точность напоминаний не подтверждена`;
   }
 
   /** Цепочка моделей одной строкой: кто думает, кто отдыхает и до какого часа. */
@@ -4476,7 +4486,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
         const sky = city && sources.available() ? await sources.weather(city).catch(() => null) : null;
         const more = [
           sky?.ok && sky.today && !sky.stale ? sky.today : "",
-          milestoneLine(await daysKnown(OWNER, zone)),
+          (await store.get(HOLIDAYS_KEY).catch(() => null))?.cards === false ? milestoneLine(await daysKnown(OWNER, zone)) : "",
           // Что сегодня за день: выходной, памятная дата — то, с чем открытки не будет.
           ...(await feastMorning(zone)),
           await cardsMorning().catch(() => ""),
@@ -6975,9 +6985,12 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
         ? { code: "payment", severity, detail: `провайдер основной модели ${name} ждёт шага в кабинете${http}${tail}`, hint: cabinet }
         : { code: `spare_payment:${item.provider}`, detail: `запасной провайдер ${providerName(item.provider)} ждёт шага в кабинете${http} — его модель ${name} сутки не трогаю`, hint: cabinet };
     }
+    if (item.why === "access") return { code: item.primary ? "access" : `spare_access:${item.provider}`, severity,
+      detail: `доступ к ${item.primary ? "основному" : "запасному"} провайдеру запрещён${http}${tail}`,
+      hint: `403 не доказывает неверный ключ: возможны ограничения IP, региона или аккаунта. Скажите «проверь мозги». ${IN_VK ? "Для ВК проверьте настройки на телефоне и перезапустите: bash scripts/phone.sh vk. Публикация Telegram доступ ВК не исправляет." : "Проверьте доступ в кабинете провайдера; не меняйте ключ вслепую."}` };
     if (item.why === "key") {
       const line = item.primary || item.provider === "main" ? "AI_PROVIDER_KEY" : `KEY_${String(item.provider ?? "").toUpperCase()}`;
-      const hint = `Проверьте строку ${line} в файле ~/.heart.env и опубликуйте заново: bash scripts/phone.sh deploy.`;
+      const hint = `Проверьте строку ${line} в файле ~/.heart.env и ${IN_VK ? "перезапустите ВК: bash scripts/phone.sh vk." : "опубликуйте заново: bash scripts/phone.sh deploy."}`;
       return item.primary
         ? { code: "key", severity: "fault", detail: `ключ основного провайдера не принят${http}${answered ? ` — отвечает запасной провайдер (${answered})` : tail}`, hint }
         : { code: `spare_key:${item.provider}`, detail: `ключ запасного провайдера ${providerName(item.provider)} не принят${http}`, hint };
@@ -7005,9 +7018,10 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
 
   /** Совет к отказу провайдера — по причине: ключ проверяют, сбой пережидают. */
   function providerHint(answer) {
-    if (answer.code === "ai_not_configured") return "Впишите ключ в строку AI_PROVIDER_KEY файла ~/.heart.env и опубликуйте: bash scripts/phone.sh deploy.";
+    if (answer.code === "ai_not_configured") return `Впишите ключ в строку AI_PROVIDER_KEY файла ~/.heart.env и ${IN_VK ? "перезапустите ВК: bash scripts/phone.sh vk." : "опубликуйте: bash scripts/phone.sh deploy."}`;
     if (answer.code === "provider_network_error" || Number(answer.status) >= 500) return "Обычно это сбой у провайдера и проходит само. Держится дольше часа — скажите мне «проверь мозги» и перешлите ответ в рабочий чат.";
-    if (answer.status === 401 || answer.status === 403) return "Проверьте строку AI_PROVIDER_KEY в файле ~/.heart.env и опубликуйте заново: bash scripts/phone.sh deploy.";
+    if (answer.status === 403) return "Доступ запрещён: возможны ограничения ключа, IP, региона или аккаунта. Скажите «проверь мозги»; не меняйте ключ вслепую.";
+    if (answer.status === 401) return `Проверьте строку AI_PROVIDER_KEY в файле ~/.heart.env и ${IN_VK ? "перезапустите ВК: bash scripts/phone.sh vk." : "опубликуйте заново: bash scripts/phone.sh deploy."}`;
     return "Скажите мне «проверь мозги» и перешлите её ответ в рабочий чат.";
   }
 

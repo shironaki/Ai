@@ -22,7 +22,7 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { createVk } from "../tgcloud/lib/vk.js";
 import { openLocalDb } from "../tgcloud/lib/localkit.js";
-import { loadSettings, vkTroubleText, filesHaveKeys, vkNotes } from "../tgcloud/lib/settings.js";
+import { loadSettings, vkTroubleText, filesHaveKeys, vkNotes, settingsSummary } from "../tgcloud/lib/settings.js";
 
 // Настройки — из `~/.heart.env`, как у всего телефона (0.72.17, сообщение владельца: «я же указал и группу, и токен и
 // владельца» — указал, а скрипт смотрел только в окружение). Окружение сильнее файла.
@@ -68,6 +68,8 @@ if (!token || !Number.isSafeInteger(groupId) || groupId <= 0) {
   process.exit(2);
 }
 
+if (mode !== "check") console.log(`ВК: ${settingsSummary({ settings, spare })}`);
+
 /** Один вызов метода ВК. Живёт здесь: в `lib/vk.js` сети нет, и тесты её не ждут. */
 async function method(name, params = {}, { post = false } = {}) {
   const query = new URLSearchParams({ ...params, access_token: token, v: VERSION });
@@ -90,7 +92,7 @@ if (mode === "check") {
   const spareNames = Object.keys(spare.keys);
   console.log(`ВК: запасные ключи — ${spareNames.length ? spareNames.join(", ") : "нет (KEY_GIGACHAT, KEY_CLOUDFLARE, AI_EXTRA_KEYS — необязательны)"}${spare.bad.length ? `; не похожи на ключ: ${spare.bad.join(", ")}` : ""}`);
   console.log(`ВК: мозги (настройки) — ${PHONE_CONFIG.AI_MODEL ?? "модель не задана"}${Array.isArray(PHONE_CONFIG.AI_MODELS) && PHONE_CONFIG.AI_MODELS.length ? ` · запасные: ${PHONE_CONFIG.AI_MODELS.join(", ")}` : ""}`);
-  console.log(`ВК: настройки — ${settings.found ? settings.file : "только окружение"}${settings.loaded.length ? ` (из файла: ${settings.loaded.filter(name => /^VK_|^AI_/u.test(name)).join(", ") || "ничего нового"})` : ""}`);
+  console.log(`ВК: ${settingsSummary({ settings, spare })}`);
   console.log(`ВК: сообщество ${groupId}${Number(process.env.VK_OWNER ?? 0) > 0 ? `, хозяин — ${process.env.VK_OWNER}` : " (VK_OWNER не задан: хозяина в ВК не будет)"}`);
   // 0.75.1: короткое имя — не обязанность, но без него на вопрос «где ты ещё есть» она не даст ссылку. Говорим это
   // здесь, а не в общем отказе: ВК и без строки работает.

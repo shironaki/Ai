@@ -1039,3 +1039,25 @@ test("0.76.9: упаковка не прошла сверку — сырая к�
     assert.ok(!existsSync(join(box.home, ".heart/stage")), "неудачная копия убрана");
   } finally { box.clean(); }
 });
+
+test("0.76.11: ВК перечитывает заменённые и удалённые ключи после кода 75", () => {
+  const s = sandbox();
+  try {
+    writeFileSync(join(s.phone, "scripts/vk-bot.mjs"), `
+      import { existsSync, writeFileSync } from "node:fs";
+      const marker = process.env.HOME + "/round";
+      if (!existsSync(marker)) {
+        if (process.env.AI_PROVIDER_KEY !== "first-model-key" || process.env.KEY_GIGACHAT !== "old-spare-key") process.exit(21);
+        writeFileSync(marker, "1");
+        writeFileSync(process.env.HEART_ENV, "AI_PROVIDER_KEY=second-model-key\\nHEART_BRANCH=work\\n");
+        process.exit(75);
+      }
+      console.log("reloaded=" + (process.env.AI_PROVIDER_KEY === "second-model-key") + "; removed=" + !process.env.KEY_GIGACHAT);
+    `);
+    s.keys(["AI_PROVIDER_KEY=first-model-key", "KEY_GIGACHAT=old-spare-key", "HEART_BRANCH=work"]);
+    const done = s.run("vk");
+    assert.equal(done.code, 0, done.out);
+    assert.match(done.out, /reloaded=true; removed=true/u);
+    assert.doesNotMatch(done.out, /first-model-key|second-model-key|old-spare-key/u);
+  } finally { s.clean(); }
+});

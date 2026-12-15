@@ -89,6 +89,7 @@ export function restOf(cause = {}, at = Date.now()) {
 
 /** Те же причины словами: одни и те же в «статусе», сводке дня и вести. */
 export const SWITCH_WORDS = Object.freeze({
+  access: "доступ запрещён",
   short: "короткий лимит", long: "долгий лимит", network: "нет связи", down: "сбой у провайдера",
   gone: "модель снята", payment: "ждёт оплаты", key: "ключ не принят", empty: "пустой ответ",
   filtered: "фильтр провайдера", error: "ошибка провайдера", rest: "отдыхала",

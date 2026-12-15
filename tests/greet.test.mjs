@@ -326,12 +326,13 @@ test("в «добром утре» — строка о погоде в горо�
   assert.deepEqual(rest, ["Сегодня: от +2° до +6°, небольшой дождь, осадки — 80%."]);
   assert.equal(chats().length, 0, "модель не тратится");
 
-  // Сотый день знакомства — отдельной строкой; погоды нет — только она.
+  // Сотый день знакомства — утром, если отдельные открытки выключены.
   reset();
   moscow();
   now = at("2026-08-06T09:00:00Z");
   const long = heart({ ...ON, SOURCES: true }, { now: () => now });
   await long.onMessage(own("мой город — Москва"), KEY);
+  sdk().kv.set("heart:holidays:v1", JSON.stringify({ cards: false }));
   now = at("2026-11-14T02:54:00Z"); // ровно сто дней спустя, утро
   await long.tick({});
   assert.deepEqual(toOwner().at(-1).text.split("\n").slice(1), ["Сегодня 100-й день, как мы знакомы."]);
@@ -594,4 +595,18 @@ test("0.63.0, ложится в час своего «спокойной ноч�
   now = at("2026-11-15T19:40:00Z");
   assert.notEqual((await look()).key, "сон");
   assert.equal(chats().length, 0, "всё это — без модели");
+});
+
+test("0.76.11: годовщина один раз — открыткой после девяти или утром при выключенных открытках", async () => {
+  for (const cards of [true, false]) {
+    reset(); let now = at("2026-11-11T09:00:00Z");
+    const h = heart({ ...ON, DRAW: false, FEASTS: false }, { now: () => now });
+    await h.onMessage(own("желай доброго утра в 6"), KEY);
+    sdk().kv.set("heart:holidays:v1", JSON.stringify({ cards }));
+    const count = () => toOwner().filter(item => /Сегодня 7-й день, как мы знакомы/u.test(item.text ?? item.caption ?? "")).length;
+    now = at("2026-11-18T03:00:00Z"); await h.tick({});
+    assert.equal(count(), cards ? 0 : 1, "с открытками утро оставляет годовщину отдельному поздравлению");
+    now = at("2026-11-18T06:00:00Z"); await h.tick({});
+    now += 61_000; await h.tick({}); assert.equal(count(), 1, "за день ровно одно поздравление");
+  }
 });
