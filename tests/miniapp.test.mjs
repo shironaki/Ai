@@ -1590,7 +1590,7 @@ test("страница 0.41.0: позы, погладить, коробка, с�
   assert.equal(logic.demoLook(13, { sky: "snow" }).sky, "snow");
   assert.equal(logic.demoLook(13, {}).sky, "rain");
   assert.ok(logic.demoLook(13, {}).box.line);
-  assert.equal(logic.PAGE, "38");
+  assert.equal(logic.PAGE, "39");
 });
 
 test("адрес страницы: телефон называет его с пробуждением — сердце запоминает, ставит кнопку в меню и говорит о комнате в «статус»", async () => {
@@ -2770,7 +2770,7 @@ test("0.67.0–0.68.0: строки комнаты её голосом (идея
   assert.match(app, /const fresh = \(sayLines\(\), Date\.now\(\) - sayAt < VOICE_LATE_MS\);\n {2}if \(event !== "greet" && fresh && await saying > 0\) return false;/u);
   assert.match(app, /if \(greeting\) await greeting;/u);
   assert.match(app, /const names = may \? logic\.linesToSay\(caption, nameOf, \(key\) => now - \(saidAt\.get\(key\) \?\? -Infinity\) < logic\.SAY_AGAIN_MS\) : \[\];/u);
-  assert.match(app, /if \(!soundOn \|\| state\.said !== caption \|\| await sound\.voice\(name, voiceBytes\(line\.src\), true\) !== true\) break;/u);
+  assert.match(app, /if \(!current\(\) \|\| await sound\.voice\(name, voiceBytes\(line\.src\), true, current\) !== true\) break;/u);
   // Очередь слов не растёт без конца: длиннее двадцати секунд — новая строка не берётся (три строки подряд — до неё).
   assert.match(read("miniapp/sound.js"), /const free = line \? \(\) => live\(\) && speaking - ctx\.currentTime < 20 : canSpeak;/u);
   // Сборщик лежит в репозитории и берёт рецепт у сборщика коротких реплик.
@@ -3025,4 +3025,11 @@ test("0.76.13: новые глаза и улыбки не меняют геом�
   for (const name of ["tired2", "home-tired2", "pajama-tired2", "hoodie-tea", "hoodie-read", "hoodie-work"]) {
     assert.match(drawSprite(name, SPRITES[name]), new RegExp(`id="r-her-${name}-smile"`, "u"));
   }
+});
+
+test("0.76.14: маска головы с метёлкой в худи не обрезает улыбку и веки", () => {
+  const sprite = SPRITES["hoodie-tidy"], data = HER_SPRITES["hoodie-tidy"];
+  const eyeX = sprite.blink.x + sprite.blink.w / 2;
+  assert.ok(Math.abs(data.head[0] * sprite.w - eyeX) < sprite.blink.w / 4, "центр мягкой маски головы должен приходиться на лицо");
+  assert.match(drawSprite("hoodie-tidy", sprite), /id="r-her-hoodie-tidy-smile"/u);
 });

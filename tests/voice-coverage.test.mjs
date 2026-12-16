@@ -53,7 +53,7 @@ assert rejected[0]['rejected']
 test("0.76.13: шесть улыбок и четыре взгляда существующих поз присутствуют в инвентаре", async () => {
   const art = await artCoverage();
   assert.equal(art.total, 70);
-  assert.equal(art.smile, 41);
+  assert.equal(art.smile, 51);
   assert.equal(art.gaze, 26);
   assert.equal(art.both, 8);
   assert.equal(art.turns, 24);
@@ -68,4 +68,17 @@ test("0.76.13: все статические строки запасов ком�
   assert.deepEqual(report.missing, []);
   assert.equal(report.dynamic.length, 54);
   assert.equal(report.silent.length, 31);
+});
+
+
+test("0.76.14: все моргающие позы улыбаются; каждое отсутствующее направление и поворот названо отдельно", async () => {
+  const art = await artCoverage();
+  assert.deepEqual(art.missingSmile, []);
+  assert.equal(art.smile, art.blink);
+  assert.equal(art.missingDirections.length, 68);
+  assert.equal(new Set(art.missingDirections.map(item => `${item.name}/${item.direction}`)).size, 68);
+  assert.equal(art.missingTurns.length, 42);
+  assert.ok(!art.missingTurns.some(name => name.endsWith("walk")));
+  assert.ok(art.missingDirections.some(item => item.name === "home-tea4" && item.direction === "lookl"));
+  assert.ok(!art.missingDirections.some(item => item.name === "home-tea4" && item.direction === "lookr"));
 });

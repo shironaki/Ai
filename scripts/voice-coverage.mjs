@@ -46,7 +46,10 @@ export async function artCoverage() {
   return { total: names.length, blink: lidded.length, smile: names.filter(name => sprites[name].smile).length,
     gaze: names.filter(name => sprites[name].lookr || sprites[name].lookl).length,
     both: names.filter(name => sprites[name].lookr && sprites[name].lookl).length, turns: Object.keys(HER_TURNS).length,
-    missingSmile: lidded.filter(name => !sprites[name].smile), missingGaze: lidded.filter(name => !sprites[name].lookr && !sprites[name].lookl) };
+    missingSmile: lidded.filter(name => !sprites[name].smile), missingGaze: lidded.filter(name => !sprites[name].lookr && !sprites[name].lookl),
+    missingDirections: lidded.flatMap(name => ["lookl", "lookr"].filter(key => !sprites[name][key]).map(direction => ({ name, direction }))),
+    // «Идёт» — переход между местами, не неподвижная поза с третьим кадром.
+    missingTurns: names.filter(name => HER_SPRITES[name].kind !== "walk" && !Object.hasOwn(HER_TURNS, name)) };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

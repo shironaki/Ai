@@ -1941,7 +1941,7 @@ export const HER_SPRITES = Object.freeze({
   "hoodie-sleep": { tall: 164, kind: "floor", head: [0.432, 0.3], mark: ["zzz", 0.6, 0.13] },
   "hoodie-play": { tall: 390, legs: [-30, 72], head: [0.66, 0.075] },
   "hoodie-tired": { tall: 390, half: 70 },
-  "hoodie-tidy": { tall: 390, head: [0.448, 0.09], blush: false },
+  "hoodie-tidy": { tall: 390, head: [0.58, 0.09], blush: false },
   "hoodie-books": { tall: 390, head: [0.488, 0.1], blush: false },
   "hoodie-feed": { tall: 215, kind: "crouch", half: 66, head: [0.187, 0.15], pour: [0.048, 0.505], feet: 440, wait: [-52, 52], blush: false },
   "hoodie-walk": { tall: 374, kind: "walk", faces: "left" },

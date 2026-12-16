@@ -359,7 +359,8 @@ async function speak(event) {
   // событие не нужна: «спасибо» уже есть в строке. Приветствие — не в счёт: оно идёт первым.
   const fresh = (sayLines(), Date.now() - sayAt < VOICE_LATE_MS);
   if (event !== "greet" && fresh && await saying > 0) return false;
-  const at = Date.now();
+  const at = Date.now(), caption = state.said;
+  const current = () => soundOn && !document.hidden && state.said === caption && Boolean(logic.voiceFor(event, state, voiceCount[event] ?? 0));
   if (at - voiceAt < (logic.VOICE_GAP_MS ?? 4000)) return false;
   const name = logic.voiceFor(event, state, voiceCount[event] ?? 0);
   if (!name) return false;
@@ -367,9 +368,9 @@ async function speak(event) {
   voiceCount[event] = (voiceCount[event] ?? 0) + 1;
   try {
     const line = (await import(`./voice/${name}.js`)).default;
-    if (Date.now() - at > VOICE_LATE_MS || !soundOn) return false;
-    const ok = await sound.voice(name, sound.knows?.(name) ? null : voiceBytes(line.src)) === true;
-    if (ok) {
+    if (Date.now() - at > VOICE_LATE_MS || !current()) return false;
+    const ok = await sound.voice(name, sound.knows?.(name) ? null : voiceBytes(line.src), false, current) === true;
+    if (ok && current()) {
       document.documentElement.dataset.voice = name;
       // 0.66.0 (сообщение 82: «не совпадает голос с тем, что появляется в тексте»): сказанное вслух встаёт первым в
       // словах под рисунком — и стоит там, пока под рисунком та же строка (`captionOf` в `logic.js`).
@@ -381,10 +382,8 @@ async function speak(event) {
 // Что под рисунком — то и вслух (0.68.0, идея 215; сообщение 82: «чтоб все реплики словаря она озвучивала голосом»).
 // Слова под рисунком сменились — записанные строки из них она произносит сама: по порядку, не больше трёх, каждая
 // ждёт, пока договорит прежняя. Какие строки записаны, знает указатель `say/index.js` (грузится при первой строке);
-// какие из них сказать — `linesToSay` (сказанная недавно не повторяется); спит или идёт тихий час — молчит
-// (`maySay`). Слова сменились, пока запись грузилась, — устаревшее не звучит. Что прозвучало последним — в
-// `data-said` страницы. Приветствие — один раз за заход, первым: звук включили до того, как комната ответила, —
-// она поздоровается, когда ответит.
+// `linesToSay` отбирает записи; current проверяется также после загрузки и decode.
+// Приветствие первым; data-said хранит последнюю запись, не подтверждает прослушивание.
 let sayFor = "", sayAt = 0, saying = Promise.resolve(0), greeting = null, heardOnce = false;
 const saidAt = new Map();
 function greetOnce() {
@@ -397,11 +396,14 @@ function sayLines() {
   greetOnce();
   const caption = String(state.said ?? "");
   if (!soundOn || !greeted || typeof sound?.voice !== "function") return Promise.resolve(0);
+  const current = () => soundOn && !document.hidden && state.said === caption && logic.maySay(state);
+  if (!current()) { sound.cancelVoice?.(); sayFor = ""; return Promise.resolve(0); }
   if (caption === sayFor) return saying;
+  if (sayFor) sound.cancelVoice?.(true);
   sayFor = caption;
   heardOnce = false;
   sayAt = Date.now();
-  const may = logic.maySay(state);
+  const may = current();
   saying = (async () => {
     let count = 0;
     try {
@@ -411,14 +413,14 @@ function sayLines() {
       const names = may ? logic.linesToSay(caption, nameOf, (key) => now - (saidAt.get(key) ?? -Infinity) < logic.SAY_AGAIN_MS) : [];
       for (const name of names) {
         const line = (await import(`./say/${name}.js`)).default;
-        if (!soundOn || state.said !== caption || await sound.voice(name, voiceBytes(line.src), true) !== true) break;
+        if (!current() || await sound.voice(name, voiceBytes(line.src), true, current) !== true) break;
         saidAt.set(name, now);
         count += 1;
         document.documentElement.dataset.said = name;
       }
       // Лепет (0.72.15, идея 214): слова под рисунком, которых нет записью, она всё равно произносит — тихими
       // нотками в такт слогам, своим «голосом» без чужой записи. Только когда записанных строк не прозвучало.
-      if (!count && may && soundOn && typeof sound.babble === "function" && !heardOnce) {
+      if (!count && current() && typeof sound.babble === "function" && !heardOnce) {
         const mood = String(state?.feel?.mood ?? state?.her?.mood ?? "");
         if (sound.babble(caption, { mood }) === true) heardOnce = true;
       }
@@ -1592,7 +1594,7 @@ function soundScene() {
       birds: (state.part === "утро" || state.part === "день") && !["rain", "storm", "snow"].includes(skyName(state.sky)),
     });
     // Напевает за делом (0.72.13, идея 212): руки заняты — тихая мелодия без слов; не за делом — молчит.
-    if (her && typeof sound.humming === "function") sound.humming(her);
+    if (typeof sound.humming === "function") sound.humming(logic.maySay(state) && her ? her : {});
   } catch { /* звук не важнее комнаты */ }
 }
 /** Окно (0.48.0): нажали — она открывает его, и слышна улица; ещё раз — закрывает, и слышен дом. */

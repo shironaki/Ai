@@ -330,7 +330,21 @@ export function createSound() {
   }
   // Её голос (0.64.0): расшифрованные реплики остаются в памяти; пока одна звучит, вторая не начинается.
   const spoken = new Map(), VOICE = 2;
-  let speaking = 0;
+  let speaking = 0, voiceEpoch = 0, lineEpoch = 0;
+  const voiceSources = new Map(), babbleSources = new Set();
+  // Смена слов отменяет строки, тихий час/off — всю речь. Старый decode не
+  // оживает после следующего on; фон комнаты и музыка здесь не трогаются.
+  function cancelVoice(linesOnly = false) {
+    lineEpoch += 1;
+    if (!linesOnly) { voiceEpoch += 1; stopHum(); }
+    for (const [from, item] of voiceSources) if (!linesOnly || item.line) {
+      try { from.stop(); } catch { /* уже закончилась */ }
+      voiceSources.delete(from);
+    }
+    for (const from of babbleSources) { try { from.stop(); } catch { /* уже закончилась */ } }
+    babbleSources.clear();
+    speaking = Math.max(ctx?.currentTime ?? 0, ...[...voiceSources.values()].map(item => item.until));
+  }
   const live = () => Boolean(ctx && ctx.state === "running" && bed), canSpeak = () => live() && ctx.currentTime >= speaking;
 
   return Object.freeze({
@@ -346,6 +360,7 @@ export function createSound() {
       return ctx.state === "running";
     },
     off() {
+      cancelVoice();
       if (!ctx) return;
       clearTimeout(ambient);
       stopSong();
@@ -369,24 +384,28 @@ export function createSound() {
     },
     hush() { stopSong(); },
     /** Её реплика вслух: `bytes` — запись (ArrayBuffer) в первый раз. Обещание: зазвучала ли. */
-    async voice(name, bytes = null, line = false) {
+    cancelVoice,
+    async voice(name, bytes = null, line = false, current = () => true) {
+      const epoch = voiceEpoch, ownLine = lineEpoch;
       // Заговорила — напевание смолкает: два голоса сразу не звучат (0.72.13).
       stopHum();
       // Строка словаря (0.67.0, `line`): ждёт, пока договорит реплика, — слова идут подряд; в памяти не держится.
       const free = line ? () => live() && speaking - ctx.currentTime < 20 : canSpeak;
-      if (!free()) return false;
+      if (!free() || !current()) return false;
       let buffer = spoken.get(name);
       if (!buffer) {
         if (!bytes) return false;
         try { buffer = await new Promise((done, fail) => { ctx.decodeAudioData(bytes, done, fail)?.catch?.(() => {}); }); } catch { return false; }
         if (!line) spoken.set(name, buffer);
       }
-      if (!buffer || !free()) return false;
+      if (!buffer || !free() || !current() || epoch !== voiceEpoch || (line && ownLine !== lineEpoch)) return false;
       const from = ctx.createBufferSource(), at = Math.max(ctx.currentTime + 0.03, line ? speaking : 0);
       from.buffer = buffer;
       chain(from, gain(VOICE), master);
       from.start(at);
       speaking = at + (Number(buffer.duration) || 1) + 0.2;
+      voiceSources.set(from, { line, until: speaking });
+      from.onended = () => voiceSources.delete(from);
       return true;
     },
     knows: (name) => spoken.has(name),
@@ -410,6 +429,8 @@ export function createSound() {
         tone.frequency.value = note.hz;
         chain(tone, level, out);
         shape(level, at, 0.02, note.ms / 1000 * 0.55, note.ms / 1000 * 0.45, 0.22);
+        babbleSources.add(tone);
+        tone.onended = () => babbleSources.delete(tone);
         tone.start(at);
         tone.stop(at + note.ms / 1000 + 0.06);
         at += note.ms / 1000 * 0.92;
