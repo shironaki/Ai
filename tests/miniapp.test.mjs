@@ -1590,7 +1590,7 @@ test("страница 0.41.0: позы, погладить, коробка, с�
   assert.equal(logic.demoLook(13, { sky: "snow" }).sky, "snow");
   assert.equal(logic.demoLook(13, {}).sky, "rain");
   assert.ok(logic.demoLook(13, {}).box.line);
-  assert.equal(logic.PAGE, "37");
+  assert.equal(logic.PAGE, "38");
 });
 
 test("адрес страницы: телефон называет его с пробуждением — сердце запоминает, ставит кнопку в меню и говорит о комнате в «статус»", async () => {
@@ -3004,5 +3004,25 @@ test("0.76.12: взгляд у чтения на ковре в обоих пре
     assert.match(drawSprite(name, sprite), new RegExp(`id="r-her-${name}-lookr"`, "u"));
     assert.ok(sprite.blink && sprite.smile, `${name}: прежняя мимика осталась`);
     assert.match(sprite.lookr.src, /^data:image\/webp;base64,/u);
+  }
+});
+
+test("0.76.13: короткое «проснулась» тоже не нарушает тихий час", () => {
+  const state = { ready: true, part: "день", her: { key: "дело" } };
+  assert.equal(logic.voiceFor("woke", state), "awake");
+  for (const quiet of [1, 60_000]) {
+    assert.equal(logic.maySay({ ...state, quiet }), false);
+    assert.equal(logic.voiceFor("woke", { ...state, quiet }), "");
+  }
+});
+
+test("0.76.13: новые глаза и улыбки не меняют геометрию поз и проходят защиту заплаток", () => {
+  for (const name of ["tea4", "home-tea4", "play", "home-play"]) {
+    const sprite = SPRITES[name], gaze = sprite.lookr;
+    assert.deepEqual([gaze.x, gaze.y, gaze.w, gaze.h], [sprite.blink.x, sprite.blink.y, sprite.blink.w, sprite.blink.h]);
+    assert.match(drawSprite(name, sprite), new RegExp(`id="r-her-${name}-lookr"`, "u"));
+  }
+  for (const name of ["tired2", "home-tired2", "pajama-tired2", "hoodie-tea", "hoodie-read", "hoodie-work"]) {
+    assert.match(drawSprite(name, SPRITES[name]), new RegExp(`id="r-her-${name}-smile"`, "u"));
   }
 });

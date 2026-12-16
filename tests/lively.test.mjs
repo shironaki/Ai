@@ -341,7 +341,7 @@ test("пишет первой о событии своего дня — тем, 
   for (const words of ["пиши", "напиши стих", "не пиши так много букв"]) assert.equal(room.parseRoom(words), null, words);
 });
 
-test("улыбка картинкой (0.50.0): заплатка на лицо у тридцати пяти картинок; на рисунке не видна, пока её не покажут стили", async () => {
+test("улыбка картинкой (0.50.0): заплатка на лицо у сорока одной картинки; на рисунке не видна, пока её не покажут стили", async () => {
   // Сообщение 51 («продолжай генерацию»): десять картинок хода — улыбка с закрытыми глазами для десяти поз; на ту же
   // позу в свитере она перенесена без новой картинки (лицо у нарядов одно), как веки.
   const { readdirSync } = await import("node:fs");
@@ -360,11 +360,11 @@ test("улыбка картинкой (0.50.0): заплатка на лицо �
   }
   // 0.52.0: одиннадцатая — «play» (она подмигивала; улыбка — оба глаза закрыты). У «play2» и «tea2» глаза закрыты и
   // так (смеётся, пьёт): улыбка-картинка есть у всех поз, где она нужна.
-  const poses = ["books", "feed", "jealous", "play", "play3", "read", "read2", "tea", "tea3", "tea4", "tidy", "work", "work2", "work3"];
+  const poses = ["books", "feed", "jealous", "play", "play3", "read", "read2", "tea", "tea3", "tea4", "tidy", "tired2", "work", "work2", "work3"];
   // 0.72.8: пижамная сидящая с кружкой — своя, с улыбкой (у пижамы лица пар в свитере нет: картинка нарисована своя).
   // 0.76.0: улыбка есть и у всех четырёх «идёт» — она не поза, но лицо у неё то же, и на ходу она улыбается.
   const strides = ["walk", "home-walk", "pajama-walk", "hoodie-walk"];
-  assert.deepEqual(smiling.sort(), [...poses, ...poses.map(name => `home-${name}`), "pajama-tea", "pajama-tea2", "pajama-tea3", ...strides].sort());
+  assert.deepEqual(smiling.sort(), [...poses, ...poses.map(name => `home-${name}`), "pajama-tea", "pajama-tea2", "pajama-tea3", "pajama-tired2", "hoodie-tea", "hoodie-read", "hoodie-work", ...strides].sort());
   // На рисунке: определение заплатки — рядом с картинкой, сама она — в слое головы, поверх век, и не видна.
   const sprite = { w: 300, h: 900, cx: 0.5, src: "data:image/webp;base64,AAAA", blink: { x: 120, y: 60, w: 60, h: 20, src: "data:image/webp;base64,AAAA" }, smile: { x: 118, y: 56, w: 64, h: 60, src: "data:image/webp;base64,BBBB" } };
   const drawn = scene.drawRoom({ part: "день", her: { key: "устала", pose: "desk" } }, { sprites: { tired: sprite } });
@@ -546,7 +546,7 @@ test("взгляд в сторону картинкой (0.51.0): заплатк
   const sprites = {};
   for (const file of readdirSync(folder)) sprites[file.replace(/\.js$/u, "")] = (await import(new URL(file, folder))).default;
   const gazing = Object.keys(sprites).filter(name => sprites[name].lookr || sprites[name].lookl).sort();
-  const poses = ["play3", "read", "read2", "tea", "tea3", "tidy", "work", "work2", "work3"];
+  const poses = ["play", "play3", "read", "read2", "tea", "tea3", "tea4", "tidy", "work", "work2", "work3"];
   // 0.76.0: взгляд есть и у всех четырёх «идёт» — она не поза, но глаза у неё те же.
   const strides = ["walk", "home-walk", "pajama-walk", "hoodie-walk"];
   assert.deepEqual(gazing, [...poses.map(name => `home-${name}`), ...poses, ...strides].sort());

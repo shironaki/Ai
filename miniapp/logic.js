@@ -7,7 +7,7 @@
 import { PARTS, HER_POSES, HER_SPRITES, CAT_SHAPES, CAT_PLACES, THINGS } from "./scene.js";
 
 /** Номер страницы: растёт, когда страница меняется. Виден внизу — по нему понятно, не открылась ли старая копия. */
-export const PAGE = "37";
+export const PAGE = "38";
 export const CARE = Object.freeze(["pet", "feed", "play", "tea", "water"]);
 /** Свет страницы под рисунок: утром и днём — светлая, вечером и ночью — тёмная. */
 export const LIGHTS = Object.freeze({ "утро": "day", "день": "day", "вечер": "evening", "ночь": "night" });
@@ -1066,7 +1066,7 @@ const VOICE_FOR = Object.freeze({
   cat: ["catglad", "catthanks"], plant: ["plant"], back: ["back"],
 });
 export function voiceFor(event, state, count = 0) {
-  if (!state || state.ready !== true || !state.her || state.away) return "";
+  if (!state || state.ready !== true || !state.her || state.away || state.quiet > 0) return "";
   if (event === "woke") return "awake";
   if (["сон", "обида", "ревность"].includes(state.her.key) || state.quiet > 0) return "";
   if (event === "greet") return VOICE_GREET[state.part] ?? "";

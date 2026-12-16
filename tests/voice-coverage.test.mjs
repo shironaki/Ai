@@ -1,0 +1,71 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { voiceCoverage, speechBatches, artCoverage } from "../scripts/voice-coverage.mjs";
+
+// Фиктивный корпус: граница между вариантами обращения и настоящей подстановкой.
+test("очередь голоса: ты/вы — две статические строки, имя/часы не выдумываются, сон и тихий час исключены", () => {
+  const sections = [
+    { n: "+комната:чай", l: [["", "Спасибо, {тебе|вам}."], ["", "Спасибо, {тебе|вам}."], ["", "Привет, {имя}."]] },
+    { n: "+комната:она:сон", l: [["", "Сплю."]] },
+    { n: "+комната:тихий час:старт", l: [["", "Молчим."]] },
+    { n: "не комната", l: [["", "Не записывать."]] },
+  ];
+  const got = voiceCoverage(sections, text => text === "Спасибо, вам." ? "recorded" : "");
+  assert.equal(got.fixed, 2);
+  assert.equal(got.covered, 1);
+  assert.deepEqual(got.missing.map(item => item.text), ["Спасибо, тебе."]);
+  assert.equal(got.dynamic.length, 1);
+  assert.equal(got.silent.length, 2);
+});
+
+test("план длинных записей: точные строки по порядку, целые фразы, лимит инструмента", () => {
+  const lines = ["Один.", "Два.", "Три."].map(text => ({ text }));
+  const batches = speechBatches(lines, 11);
+  assert.deepEqual(batches.map(item => item.text), ["Один.\n\nДва.", "Три."]);
+  assert.deepEqual(batches.flatMap(item => item.lines), lines.map(item => item.text));
+  for (const limit of [0, 1501, 1.5]) assert.throws(() => speechBatches(lines, limit));
+  for (const text of ["", "Один.\nДва.", "А".repeat(1501)]) assert.throws(() => speechBatches([{ text }]));
+  assert.deepEqual(speechBatches([]), []);
+});
+
+test("ASR-границы: одинаковые слова, дефисы, ошибки окончаний; пропуск крайнего слова/пересечение запрещены", t => {
+  const result = spawnSync("python3", ["-c", `
+import runpy
+m = runpy.run_path('scripts/voice-align.py')
+align = m['align']
+def w(text, a, b): return {'word': text, 'start': a, 'end': b}
+words = [w('наконец-то', .1, .6), w('чай', .7, 1), w('чай', 1.4, 1.8), w('готов', 2, 2.4)]
+rows = align(['Наконец-то чай.', 'Чай готов.'], words, 3)
+assert [(r['a'], r['b']) for r in rows] == [(.1, 1), (1.4, 2.4)]
+assert align(['Чай готов.'], [w('чая', .1, .4), w('готов', .6, 1)], 2)[0]['a'] == .1
+for lines, bad in [(['Чай готов.'], [w('готов', .1, .5)]), (['Чай.', 'Готов.'], [w('чай', .1, .5), w('готов', .53, .9)]), (['Чай.'], [w('чай', .1, 5)])]:
+    try: align(lines, bad, 2)
+    except ValueError: pass
+    else: raise AssertionError('Ненадёжная граница принята')
+rejected = align(['Чай готов.'], [w('готов', .1, .5)], 2, partial=True)
+assert rejected[0]['rejected']
+`], { encoding: "utf8" });
+  if (result.error?.code === "ENOENT") return t.skip("Python нужен только для сборщика записей");
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test("0.76.13: шесть улыбок и четыре взгляда существующих поз присутствуют в инвентаре", async () => {
+  const art = await artCoverage();
+  assert.equal(art.total, 70);
+  assert.equal(art.smile, 41);
+  assert.equal(art.gaze, 26);
+  assert.equal(art.both, 8);
+  assert.equal(art.turns, 24);
+  for (const name of ["tired2", "home-tired2", "pajama-tired2", "hoodie-tea", "hoodie-read", "hoodie-work"]) assert.ok(!art.missingSmile.includes(name));
+  for (const name of ["tea4", "home-tea4", "play", "home-play"]) assert.ok(!art.missingGaze.includes(name));
+});
+
+test("0.76.13: все статические строки запасов комнаты записаны; динамические значения не подменены", () => {
+  const report = voiceCoverage();
+  assert.equal(report.fixed, 642);
+  assert.equal(report.covered, report.fixed);
+  assert.deepEqual(report.missing, []);
+  assert.equal(report.dynamic.length, 54);
+  assert.equal(report.silent.length, 31);
+});
