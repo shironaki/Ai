@@ -1590,7 +1590,7 @@ test("страница 0.41.0: позы, погладить, коробка, с�
   assert.equal(logic.demoLook(13, { sky: "snow" }).sky, "snow");
   assert.equal(logic.demoLook(13, {}).sky, "rain");
   assert.ok(logic.demoLook(13, {}).box.line);
-  assert.equal(logic.PAGE, "40");
+  assert.equal(logic.PAGE, "41");
 });
 
 test("адрес страницы: телефон называет его с пробуждением — сердце запоминает, ставит кнопку в меню и говорит о комнате в «статус»", async () => {
@@ -2773,7 +2773,9 @@ test("0.67.0–0.68.0: строки комнаты её голосом (идея
   assert.match(app, /if \(greeting\) await greeting;/u);
   assert.match(app, /const known = may \? logic\.linesToSay\(caption, nameOf\) : \[\];/u);
   assert.match(app, /const names = known\.filter\(key => now - \(saidAt\.get\(key\) \?\? -Infinity\) >= logic\.SAY_AGAIN_MS\);/u);
-  assert.match(app, /if \(!current\(\) \|\| await sound\.voice\(name, voiceBytes\(line\.src\), true, current\) !== true\) break;/u);
+  assert.match(app, /if \(!current\(\)\) break;/u);
+  assert.match(app, /if \(await sound\.voice\(name, voiceBytes\(line\.src\), true, current\) !== true\)/u);
+  assert.match(app, /!logic\.speechMatches\(caption, line\.text\)/u);
   // Очередь слов не растёт без конца: длиннее двадцати секунд — новая строка не берётся (три строки подряд — до неё).
   assert.match(read("miniapp/sound.js"), /const free = line \? \(\) => live\(\) && speaking - ctx\.currentTime < 20 : canSpeak;/u);
   // Сборщик лежит в репозитории и берёт рецепт у сборщика коротких реплик.

@@ -347,14 +347,13 @@ async function startSound() {
 function stopSound() {
   soundStart += 1; soundBusy = false; soundWanted = false; soundOn = false;
   sayEpoch += 1; sayFor = "";
+  cancelSpeech();
   try { sound?.off(); } catch { /* звук не важнее комнаты */ }
   paintSound();
 }
 const ring = (name) => { if (soundOn && Object.hasOwn(SOUNDS, name)) { try { sound?.play(SOUNDS[name]); } catch { /* звук не важнее комнаты */ } } };
-// Её голос (0.64.0, идея 211): короткие записанные реплики — модули в папке `voice/`, по одной на файл, как её
-// картинки. Звучат только при включённом звуке; модуль грузится, когда реплика понадобилась впервые. Какую сказать
-// и когда промолчать — решает `logic.voiceFor`; между репликами — пауза (`VOICE_GAP_MS`). Модуль шёл дольше двух с
-// половиной секунд — молчит: ответ невпопад хуже тишины. Что прозвучало последним — в `data-voice` страницы.
+// Короткие записи voice/ — по событию, с паузой и проверкой актуальности.
+// Не загрузилась за2.5с — молчит. data-voice хранит имя запланированной записи.
 const VOICE_LATE_MS = 2500, BACK_MS = 5 * 60_000;
 const voiceCount = {};
 let voiceAt = 0, greeted = false;
@@ -385,11 +384,9 @@ async function speak(event) {
     return ok;
   } catch { return false; }
 }
-// Что под рисунком — то и вслух (0.68.0, идея 215; сообщение 82: «чтоб все реплики словаря она озвучивала голосом»).
-// Слова под рисунком сменились — записанные строки из них она произносит сама: по порядку, не больше трёх, каждая
-// ждёт, пока договорит прежняя. Какие строки записаны, знает указатель `say/index.js` (грузится при первой строке);
-// `linesToSay` отбирает записи; current проверяется также после загрузки и decode.
-// Приветствие первым; data-said хранит последнюю запись, не подтверждает прослушивание.
+// Подпись звучит строками из say/index.js. Проверка current — после import,
+// ожидания очереди и decode. Ключ индекса сверяется с текстом самого модуля.
+// data-said — постановка в очередь, не доказательство прослушивания.
 let sayEpoch = 0, sayFor = "", sayAt = 0, sayRetryAt = 0, sayRetryFor = "", saying = Promise.resolve(0), greeting = null, heardOnce = false;
 const saidAt = new Map();
 function greetOnce() {
@@ -406,10 +403,10 @@ function sayLines() {
   if (!soundOn || typeof sound?.voice !== "function") return Promise.resolve(0);
   const own = caption === sayFor ? sayEpoch : ++sayEpoch;
   const current = () => own === sayEpoch && soundOn && !document.hidden && state.said === caption && logic.maySay(state);
-  if (!current()) { sayEpoch += 1; sound.cancelVoice?.(); sayFor = ""; return Promise.resolve(0); }
+  if (!current()) { sayEpoch += 1; cancelSpeech(); sayFor = ""; return Promise.resolve(0); }
   if (caption === sayFor) return saying;
   if (caption === sayRetryFor && Date.now() < sayRetryAt) return Promise.resolve(0);
-  if (sayFor) sound.cancelVoice?.(true);
+  if (sayFor) cancelSpeech(true);
   sayFor = caption;
   heardOnce = false;
   sayAt = Date.now();
@@ -424,13 +421,17 @@ function sayLines() {
       const names = known.filter(key => now - (saidAt.get(key) ?? -Infinity) >= logic.SAY_AGAIN_MS);
       for (const name of names) {
         const line = (await import(`./say/${name}.js`)).default;
-        if (!current() || await sound.voice(name, voiceBytes(line.src), true, current) !== true) break;
+        if (!current()) break;
+        if (typeof logic.speechMatches === "function" && !logic.speechMatches(caption, line.text)) throw new Error("voice text");
+        if (await sound.voice(name, voiceBytes(line.src), true, current) !== true) {
+          if (current()) throw new Error("voice");
+          break;
+        }
         saidAt.set(name, now);
         count += 1;
         document.documentElement.dataset.said = name;
       }
-      // Лепет (0.72.15, идея 214): слова под рисунком, которых нет записью, она всё равно произносит — тихими
-      // нотками в такт слогам, своим «голосом» без чужой записи. Только когда записанных строк не прозвучало.
+      // Незаписанные слова — нотами; известные недавние записи просто молчат.
       if (!known.length && current() && typeof sound.babble === "function" && !heardOnce) {
         const mood = String(state?.feel?.mood ?? state?.her?.mood ?? "");
         if (sound.babble(caption, { mood }) === true) heardOnce = true;
@@ -441,6 +442,10 @@ function sayLines() {
     return count;
   })();
   return saying;
+}
+function cancelSpeech(linesOnly = false) {
+  const pending = sound?.cancelVoice?.(linesOnly);
+  if (Array.isArray(pending)) for (const name of pending) saidAt.delete(name);
 }
 // Колонка (0.46.0): пока она играет, телефон сам выводит тихую мелодию (`sound.tune`), а на рисунке над ней ноты.
 // `tuneUntil` — до какого времени играет: звук включили позже или страницу развернули — мелодия продолжается.
@@ -1994,6 +1999,7 @@ function rest() {
   micLet();
   document.documentElement.classList.add("resting");
   soundStart += 1; soundBusy = false; soundOn = false; sayEpoch += 1; sayFor = "";
+  cancelSpeech();
   try { sound?.off(); } catch { /* звук не важнее комнаты */ }
 }
 function wake() {

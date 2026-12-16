@@ -7,7 +7,7 @@
 import { PARTS, HER_POSES, HER_SPRITES, CAT_SHAPES, CAT_PLACES, THINGS } from "./scene.js";
 
 /** Номер страницы: растёт, когда страница меняется. Виден внизу — по нему понятно, не открылась ли старая копия. */
-export const PAGE = "40";
+export const PAGE = "41";
 export const CARE = Object.freeze(["pet", "feed", "play", "tea", "water"]);
 /** Свет страницы под рисунок: утром и днём — светлая, вечером и ночью — тёмная. */
 export const LIGHTS = Object.freeze({ "утро": "day", "день": "day", "вечер": "evening", "ночь": "night" });
@@ -1051,6 +1051,12 @@ export function linesToSay(caption, nameOf, lately = () => false) {
     if (names.length >= SAY_MOST) break;
   }
   return names;
+}
+/** Индекс — короткий ключ; загруженный модуль должен содержать ровно нынешнюю строку. */
+export function speechMatches(caption, text) {
+  const plain = value => typeof value === "string" ? value.toLowerCase().replace(/ё/gu, "е").replace(/[^\p{L}\p{N}]+/gu, " ").trim() : "";
+  const wanted = plain(text);
+  return Boolean(wanted) && String(caption ?? "").split("\n").some(line => [line, line.replace(/^Новое в комнате\.\s*/u, "")].some(value => plain(value) === wanted));
 }
 export const maySay = (state) => Boolean(state && state.ready === true && state.her && !state.away && state.her.key !== "сон" && !(state.quiet > 0));
 export function captionOf(state) {

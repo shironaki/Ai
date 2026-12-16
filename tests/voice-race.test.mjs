@@ -13,7 +13,7 @@ function audioFixture() {
     suspend() { this.state = "suspended"; return Promise.resolve(); }
     createBuffer(channels, length) { return { length, getChannelData: () => new Float32Array(length) }; }
     createGain() { return node(); } createBiquadFilter() { return node(); } createBufferSource() { return node(); } createOscillator() { return node(); }
-    decodeAudioData(bytes, done) { pending.push(() => done({ duration: 2, speech: true })); }
+    decodeAudioData(bytes, done) { pending.push((duration = 2) => done({ duration, speech: true })); }
   }
   return { Audio, pending, voices };
 }
@@ -68,10 +68,10 @@ async function pageFixture(recorded = true) {
   const body = app.slice(start, end).replace('await import("./say/index.js")', "await loadIndex()").replace('await import(`./say/${name}.js`)', "await loadLine(name)");
   let resolve;
   const loaded = new Promise(done => { resolve = done; });
-  let failures = 0;
+  let failures = 0, voiceFailures = 0, wrongText = false, pendingCancellation = false;
   const calls = [], state = { ready: true, said: "Первая строка.", her: { key: "уют" } };
-  const { maySay, linesToSay, SAY_AGAIN_MS } = await import("../miniapp/logic.js");
-  const env = { state, logic: { maySay, linesToSay, SAY_AGAIN_MS }, sound: { voice: async () => { calls.push("voice"); return true; }, babble: () => { calls.push("babble"); return true; }, cancelVoice: () => calls.push("cancel") }, loadIndex: () => loaded, loadLine: async () => { if (failures-- > 0) throw new Error("сеть"); return { default: { src: "fake" } }; } };
+  const { maySay, linesToSay, speechMatches, SAY_AGAIN_MS } = await import("../miniapp/logic.js");
+  const env = { state, logic: { maySay, linesToSay, speechMatches, SAY_AGAIN_MS }, sound: { voice: async () => { calls.push("voice"); return voiceFailures-- <= 0; }, babble: () => { calls.push("babble"); return true; }, cancelVoice: () => { calls.push("cancel"); return pendingCancellation ? ["line"] : []; } }, loadIndex: () => loaded, loadLine: async () => { if (failures-- > 0) throw new Error("сеть"); return { default: { src: "fake", text: wrongText ? "Соседняя чужая запись." : state.said } }; } };
   const made = new Function("env", `
     let {state, logic, sound, loadIndex, loadLine} = env;
     let sayEpoch = 0, soundOn = true, greeted = true, sayFor = "", heardOnce = false, sayAt = 0, sayRetryAt = 0, sayRetryFor = "", saying = Promise.resolve(0), greeting = null;
@@ -80,7 +80,7 @@ async function pageFixture(recorded = true) {
     ${body}
     return {run:sayLines, retry:()=>{sayRetryAt=0;}, set:next => {state = {...state,...next}}};
   `)(env);
-  return { ...made, calls, fail: () => { failures = 1; }, release: () => resolve({ nameOf: () => recorded ? "line" : "" }) };
+  return { ...made, calls, cancelPending: () => { pendingCancellation = true; }, wrong: () => { wrongText = true; }, failVoice: () => { voiceFailures = 1; }, fail: () => { failures = 1; }, release: () => resolve({ nameOf: () => recorded ? "line" : "" }) };
 }
 
 test("0.76.14: страница не использует разрешение на речь, сохранённое до загрузки индекса", async () => {
@@ -130,7 +130,7 @@ async function powerFixture() {
   const made = new Function("loadSound", `
     let sound = null, soundOn = false, soundBusy = false, soundWanted = false, soundStart = 0, sayFor = "", sayEpoch = 0;
     const canSound = true, document = {hidden:false}; let resting = false;
-    const paintSound = () => {}, soundScene = () => {}, skyOf = () => "calm", greetOnce = () => {};
+    const cancelSpeech = () => {}, paintSound = () => {}, soundScene = () => {}, skyOf = () => "calm", greetOnce = () => {};
     ${body}
     return {start:startSound, stop:stopSound, hide:()=>{document.hidden=true;resting=true;}, status:()=>({soundOn,soundBusy})};
   `)(() => loaded);
@@ -198,4 +198,92 @@ test("0.76.15: отмена включения основной кнопкой �
     ${body}
   })()`)(calls);
   assert.deepEqual(calls, []);
+});
+
+const settle = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
+
+async function fillQueue(sound, fixture) {
+  for (const name of ["long-a", "long-b"]) {
+    const started = sound.voice(name, new ArrayBuffer(8), true);
+    fixture.pending.shift()(11);
+    assert.equal(await started, true);
+  }
+}
+
+test("0.76.16: третья длинная запись ждёт место в двадцатисекундной очереди, а не теряется", async () => {
+  await withSound(async (sound, fixture) => {
+    await fillQueue(sound, fixture);
+    const third = sound.voice("third", new ArrayBuffer(8), true);
+    await settle(); assert.equal(fixture.pending.length, 0, "не декодируем сверх заполненной очереди");
+    fixture.Audio.ctx.currentTime = 22;
+    fixture.voices[0].node.onended(); await settle();
+    assert.equal(fixture.pending.length, 1, "дождались свободного места");
+    fixture.pending.shift()(); assert.equal(await third, true);
+    assert.equal(fixture.voices.length, 3);
+    assert.ok(fixture.voices[2].at >= fixture.voices[1].at + 11, "длинные строки не накладываются");
+  });
+});
+
+for (const kind of ["lines", "all", "off"]) test(`0.76.16: ожидание очереди отменяется сразу — ${kind}`, async () => {
+  await withSound(async (sound, fixture) => {
+    await fillQueue(sound, fixture);
+    let result = "pending";
+    const waiting = sound.voice("third", new ArrayBuffer(8), true).then(ok => { result = ok; });
+    await settle(); assert.equal(result, "pending", "это действительно ожидание, а не немедленный отказ");
+    if (kind === "off") sound.off(); else sound.cancelVoice(kind === "lines");
+    await waiting; assert.equal(result, false); assert.equal(fixture.pending.length, 0);
+  });
+});
+
+
+test("0.76.16: отказ decode допускает повтор как ошибка import, а не запирает подпись", async () => {
+  const page = await pageFixture(); page.failVoice(); page.release();
+  assert.equal(await page.run(), 0); page.retry();
+  assert.equal(await page.run(), 1);
+});
+
+
+test("0.76.16: верное имя из индекса с чужим текстом модуля не произносится", async () => {
+  const page = await pageFixture(); page.wrong(); page.release();
+  assert.equal(await page.run(), 0);
+  assert.ok(!page.calls.includes("voice"), "нельзя доверять только32битномуключу или старому кэшу");
+});
+
+test("0.76.16: проверка текста не путает новые вещи, числа и частичные совпадения", async () => {
+  const { speechMatches } = await import("../miniapp/logic.js");
+  assert.equal(typeof speechMatches, "function");
+  for (const [caption, clip] of [["Спасибо, вам!", "СПАСИБО ВАМ."], ["Новое в комнате. Ёлка у окна.\nБайт рядом.", "Елка у окна"], ["Байт рядом.", "Байт рядом."]]) assert.equal(speechMatches(caption, clip), true);
+  for (const [caption, clip] of [["Солнце встанет в 7:15.", "Солнце встанет в 7:16."], ["Я не устала.", "Я устала."], ["Окно открыто. Байт рядом.", "Байт рядом."], ["Байт рядом.", ""], [" ", " "]]) assert.equal(speechMatches(caption, clip), false);
+});
+
+test("0.76.16: отмена возвращает только ещё не начавшиеся записи для снятия паузы повтора", async () => {
+  await withSound(async (sound, fixture) => {
+    await fillQueue(sound, fixture);
+    fixture.Audio.ctx.currentTime = 11;
+    assert.deepEqual(sound.cancelVoice(true), ["long-b"], "long-a уже началась, long-b ещё не произносилась");
+    assert.deepEqual(sound.cancelVoice(true), []);
+  });
+});
+
+test("0.76.16: ожидающие одновременно записи повторно проверяют свободное место после decode", async () => {
+  await withSound(async (sound, fixture) => {
+    await fillQueue(sound, fixture);
+    const third = sound.voice("third", new ArrayBuffer(8), true);
+    const fourth = sound.voice("fourth", new ArrayBuffer(8), true);
+    fixture.Audio.ctx.currentTime = 22; fixture.voices[0].node.onended(); await settle();
+    assert.equal(fixture.pending.length, 2);
+    fixture.pending.shift()(11); await settle();
+    fixture.pending.shift()(11); await settle();
+    assert.equal(fixture.voices.length, 3, "четвёртая не перелезла через заново заполненную очередь");
+    fixture.Audio.ctx.currentTime = 35; fixture.voices[1].node.onended();
+    assert.deepEqual(await Promise.all([third, fourth]), [true, true]);
+    assert.ok(fixture.voices[3].at >= fixture.voices[2].at + 11);
+  });
+});
+
+
+test("0.76.16: отменённая до начала строка не считается недавно произнесённой", async () => {
+  const page = await pageFixture(); page.release(); assert.equal(await page.run(), 1);
+  page.cancelPending(); page.set({ said: "Первая строка!" });
+  assert.equal(await page.run(), 1, "отменённая очередь освобождает паузу повтора");
 });

@@ -331,19 +331,34 @@ export function createSound() {
   // Её голос (0.64.0): расшифрованные реплики остаются в памяти; пока одна звучит, вторая не начинается.
   const spoken = new Map(), VOICE = 2;
   let speaking = 0, voiceEpoch = 0, lineEpoch = 0, powerEpoch = 0;
-  const voiceSources = new Map(), babbleSources = new Set();
+  const voiceSources = new Map(), babbleSources = new Set(), voiceWaiters = new Set();
+  const wakeVoice = () => { for (const done of [...voiceWaiters]) done(); };
+  async function voiceRoom(valid) {
+    while (valid() && speaking - ctx.currentTime >= 20) {
+      await new Promise(resolve => {
+        let timer;
+        const done = () => { clearTimeout(timer); voiceWaiters.delete(done); resolve(); };
+        voiceWaiters.add(done); timer = setTimeout(done, 250);
+      });
+    }
+    return valid();
+  }
   // Смена слов отменяет строки, тихий час/off — всю речь. Старый decode не
   // оживает после следующего on; фон комнаты и музыка здесь не трогаются.
   function cancelVoice(linesOnly = false) {
+    const pending = [];
     lineEpoch += 1;
     if (!linesOnly) { voiceEpoch += 1; stopHum(); }
+    wakeVoice();
     for (const [from, item] of voiceSources) if (!linesOnly || item.line) {
+      if (item.at > (ctx?.currentTime ?? 0)) pending.push(item.name);
       try { from.stop(); } catch { /* уже закончилась */ }
       voiceSources.delete(from);
     }
     for (const from of babbleSources) { try { from.stop(); } catch { /* уже закончилась */ } }
     babbleSources.clear();
     speaking = Math.max(ctx?.currentTime ?? 0, ...[...voiceSources.values()].map(item => item.until));
+    return pending;
   }
   const live = () => Boolean(ctx && ctx.state === "running" && bed), canSpeak = () => live() && ctx.currentTime >= speaking;
 
@@ -390,25 +405,29 @@ export function createSound() {
     cancelVoice,
     async voice(name, bytes = null, line = false, current = () => true) {
       const epoch = voiceEpoch, ownLine = lineEpoch;
+      const valid = () => epoch === voiceEpoch && (!line || ownLine === lineEpoch) && live() && current();
       // Заговорила — напевание смолкает: два голоса сразу не звучат (0.72.13).
       stopHum();
       // Строка словаря (0.67.0, `line`): ждёт, пока договорит реплика, — слова идут подряд; в памяти не держится.
       const free = line ? () => live() && speaking - ctx.currentTime < 20 : canSpeak;
-      if (!free() || !current()) return false;
+      if (!valid()) return false;
+      while (!free()) { if (!line || !await voiceRoom(valid)) return false; }
       let buffer = spoken.get(name);
       if (!buffer) {
         if (!bytes) return false;
         try { buffer = await new Promise((done, fail) => { ctx.decodeAudioData(bytes, done, fail)?.catch?.(() => {}); }); } catch { return false; }
         if (!line) spoken.set(name, buffer);
       }
-      if (!buffer || !free() || !current() || epoch !== voiceEpoch || (line && ownLine !== lineEpoch)) return false;
+      if (!buffer || !valid()) return false;
+      while (!free()) { if (!line || !await voiceRoom(valid)) return false; }
+      if (!valid()) return false;
       const from = ctx.createBufferSource(), at = Math.max(ctx.currentTime + 0.03, line ? speaking : 0);
       from.buffer = buffer;
       chain(from, gain(VOICE), master);
       from.start(at);
       speaking = at + (Number(buffer.duration) || 1) + 0.2;
-      voiceSources.set(from, { line, until: speaking });
-      from.onended = () => voiceSources.delete(from);
+      voiceSources.set(from, { name, at, line, until: speaking });
+      from.onended = () => { voiceSources.delete(from); wakeVoice(); };
       return true;
     },
     knows: (name) => spoken.has(name),
