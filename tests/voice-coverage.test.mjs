@@ -55,7 +55,7 @@ test("0.76.13: шесть улыбок и четыре взгляда сущес
   assert.equal(art.total, 70);
   assert.equal(art.smile, 51);
   assert.equal(art.gaze, 26);
-  assert.equal(art.both, 8);
+  assert.equal(art.both, 12);
   assert.equal(art.turns, 24);
   for (const name of ["tired2", "home-tired2", "pajama-tired2", "hoodie-tea", "hoodie-read", "hoodie-work"]) assert.ok(!art.missingSmile.includes(name));
   for (const name of ["tea4", "home-tea4", "play", "home-play"]) assert.ok(!art.missingGaze.includes(name));
@@ -75,10 +75,22 @@ test("0.76.14: все моргающие позы улыбаются; каждо
   const art = await artCoverage();
   assert.deepEqual(art.missingSmile, []);
   assert.equal(art.smile, art.blink);
-  assert.equal(art.missingDirections.length, 68);
-  assert.equal(new Set(art.missingDirections.map(item => `${item.name}/${item.direction}`)).size, 68);
+  assert.equal(art.missingDirections.length, 64);
+  assert.equal(new Set(art.missingDirections.map(item => `${item.name}/${item.direction}`)).size, 64);
   assert.equal(art.missingTurns.length, 42);
   assert.ok(!art.missingTurns.some(name => name.endsWith("walk")));
   assert.ok(art.missingDirections.some(item => item.name === "home-tea4" && item.direction === "lookl"));
   assert.ok(!art.missingDirections.some(item => item.name === "home-tea4" && item.direction === "lookr"));
+});
+
+
+test("0.76.15: принятые взгляды читающей, работающей, играющей и с метёлкой имеют обе стороны", async () => {
+  const art = await artCoverage();
+  for (const name of ["read", "work3", "play3", "tidy"]) {
+    assert.ok(!art.missingDirections.some(item => item.name === name), name);
+  }
+  // Неудачные правки не входят в покрытие только потому, что был вызван художник.
+  for (const name of ["tea3", "tea4", "read2", "work2", "play", "feed"]) {
+    assert.ok(art.missingDirections.some(item => item.name === name && item.direction === "lookl"), name);
+  }
 });

@@ -310,7 +310,7 @@ async function play(change) {
 const SOUND_KEY = "ai-room-sound";
 const SOUNDS = Object.freeze({ pet: "purr", feed: "crunch", play: "toy", tea: "pour", water: "drip", pat: "pat", lamp: "click" });
 const canSound = typeof (globalThis.AudioContext ?? globalThis.webkitAudioContext) === "function";
-let sound = null, soundOn = false, soundBusy = false;
+let sound = null, soundOn = false, soundBusy = false, soundWanted = false, soundStart = 0;
 const soundKept = () => { try { return localStorage.getItem(SOUND_KEY) === "1"; } catch { return false; } };
 const keepSound = (on) => { try { localStorage.setItem(SOUND_KEY, on ? "1" : "0"); } catch { /* память телефона закрыта: выбор не запомнится */ } };
 /** Что за окном слышно: дождь, гроза, снег (тихий ветер) — или тихая комната, когда сухо. */
@@ -324,23 +324,29 @@ function paintSound() {
   if (label) label.textContent = soundOn ? "Звук включён" : "Включить звук";
 }
 async function startSound() {
-  if (!canSound || soundBusy) return false;
-  soundBusy = true;
+  if (!canSound || soundBusy || document.hidden || resting) return false;
+  const own = ++soundStart, current = () => own === soundStart && !document.hidden && !resting;
+  soundBusy = true; soundWanted = true;
   let ok = false;
   try {
-    if (!sound) sound = (await import("./sound.js")).createSound?.() ?? null;
+    if (!sound) {
+      const loaded = (await import("./sound.js"));
+      if (!current()) return null;
+      sound = loaded.createSound?.() ?? null;
+    }
     ok = sound ? await sound.on(skyOf()) === true : false;
   } catch { ok = false; }
-  soundBusy = false;
-  soundOn = ok;
+  finally { if (own === soundStart) soundBusy = false; }
+  if (!current()) return null;
+  soundOn = ok; soundWanted = ok;
   paintSound();
   soundScene();
-  // Звук включили — она здоровается вслух (0.64.0): один раз за заход.
   if (ok) greetOnce();
   return ok;
 }
 function stopSound() {
-  soundOn = false;
+  soundStart += 1; soundBusy = false; soundWanted = false; soundOn = false;
+  sayEpoch += 1; sayFor = "";
   try { sound?.off(); } catch { /* звук не важнее комнаты */ }
   paintSound();
 }
@@ -384,21 +390,25 @@ async function speak(event) {
 // ждёт, пока договорит прежняя. Какие строки записаны, знает указатель `say/index.js` (грузится при первой строке);
 // `linesToSay` отбирает записи; current проверяется также после загрузки и decode.
 // Приветствие первым; data-said хранит последнюю запись, не подтверждает прослушивание.
-let sayFor = "", sayAt = 0, saying = Promise.resolve(0), greeting = null, heardOnce = false;
+let sayEpoch = 0, sayFor = "", sayAt = 0, sayRetryAt = 0, sayRetryFor = "", saying = Promise.resolve(0), greeting = null, heardOnce = false;
 const saidAt = new Map();
 function greetOnce() {
-  if (!soundOn || greeted || !state.ready) return;
+  if (!soundOn || document.hidden || greeted || !state.ready || !logic.voiceFor("greet", state) || Date.now() - voiceAt < logic.VOICE_GAP_MS) return;
   greeted = true;
-  greeting = speak("greet").catch(() => false).then(() => { greeting = null; });
-  greeting.then(sayLines);
+  greeting = speak("greet").catch(() => false).then(ok => {
+    greeting = null; greeted = ok;
+    if (ok) sayLines();
+  });
 }
 function sayLines() {
   greetOnce();
   const caption = String(state.said ?? "");
-  if (!soundOn || !greeted || typeof sound?.voice !== "function") return Promise.resolve(0);
-  const current = () => soundOn && !document.hidden && state.said === caption && logic.maySay(state);
-  if (!current()) { sound.cancelVoice?.(); sayFor = ""; return Promise.resolve(0); }
+  if (!soundOn || typeof sound?.voice !== "function") return Promise.resolve(0);
+  const own = caption === sayFor ? sayEpoch : ++sayEpoch;
+  const current = () => own === sayEpoch && soundOn && !document.hidden && state.said === caption && logic.maySay(state);
+  if (!current()) { sayEpoch += 1; sound.cancelVoice?.(); sayFor = ""; return Promise.resolve(0); }
   if (caption === sayFor) return saying;
+  if (caption === sayRetryFor && Date.now() < sayRetryAt) return Promise.resolve(0);
   if (sayFor) sound.cancelVoice?.(true);
   sayFor = caption;
   heardOnce = false;
@@ -410,7 +420,8 @@ function sayLines() {
       const { nameOf } = await import("./say/index.js");
       if (greeting) await greeting;
       const now = Date.now();
-      const names = may ? logic.linesToSay(caption, nameOf, (key) => now - (saidAt.get(key) ?? -Infinity) < logic.SAY_AGAIN_MS) : [];
+      const known = may ? logic.linesToSay(caption, nameOf) : [];
+      const names = known.filter(key => now - (saidAt.get(key) ?? -Infinity) >= logic.SAY_AGAIN_MS);
       for (const name of names) {
         const line = (await import(`./say/${name}.js`)).default;
         if (!current() || await sound.voice(name, voiceBytes(line.src), true, current) !== true) break;
@@ -420,11 +431,13 @@ function sayLines() {
       }
       // Лепет (0.72.15, идея 214): слова под рисунком, которых нет записью, она всё равно произносит — тихими
       // нотками в такт слогам, своим «голосом» без чужой записи. Только когда записанных строк не прозвучало.
-      if (!count && current() && typeof sound.babble === "function" && !heardOnce) {
+      if (!known.length && current() && typeof sound.babble === "function" && !heardOnce) {
         const mood = String(state?.feel?.mood ?? state?.her?.mood ?? "");
         if (sound.babble(caption, { mood }) === true) heardOnce = true;
       }
-    } catch { /* звук не важнее комнаты */ }
+    } catch {
+      if (current()) { sayFor = ""; sayRetryFor = caption; sayRetryAt = Date.now() + 15000; }
+    }
     return count;
   })();
   return saying;
@@ -1921,6 +1934,7 @@ $("devSound")?.addEventListener("click", async () => {
   devSay("Проверяю звук…");
   if (soundOn) { sound.play?.("pat"); devSay("Звук идёт: играю касание. Тише или громче — скажите мне в чат."); return; }
   const ok = await startSound();
+  if (ok === null) return;
   keepSound(ok);
   if (ok) { retune(); sound.play?.("pat"); devSay("Звук включился — слышно её комнату и касание."); }
   else devSay("Звук не включился: этот телефон не дал комнате звучать (или звук телефона выключен).");
@@ -1962,16 +1976,13 @@ $("sound")?.addEventListener("click", async () => {
   if (soundBusy) return;
   if (soundOn) { stopSound(); keepSound(false); return; }
   const ok = await startSound();
+  if (ok === null) return;
   keepSound(ok);
   if (ok) retune();
   if (!ok) { state = { ...state, tone: "warn", said: "Звук не включился: этот телефон не дал комнате звучать." }; paint(); }
 });
 if (canSound && soundKept()) document.addEventListener("pointerdown", () => { if (!soundOn) startSound().then(retune); }, { once: true });
-// Комнату свернули — всё ждёт (0.49.0): звук, своя жизнь, сверка, кадры, отсчёт тихого часа, повтор входа и само
-// движение на рисунке (стили: `.resting`). До 0.49.0 свёрнутая страница молчала и не спрашивала сердце, но
-// продолжала водить её и Байта, менять кадры и раз в секунду перерисовывать отсчёт. Вернулись — всё продолжается с
-// того, что есть на самом деле: сроки шли и без страницы, а комната спрашивается заново, если сменился час или
-// прошло больше минуты.
+// Свёрнутая комната останавливает часы, микрофон и звук, включая незавершённый запуск.
 function rest() {
   resting = true;
   restedAt = Date.now();
@@ -1982,13 +1993,14 @@ function rest() {
   // И сама дорожка отпускается (0.74.0): страница свёрнута, слушать нечего, а открытый микрофон — значок и расход.
   micLet();
   document.documentElement.classList.add("resting");
+  soundStart += 1; soundBusy = false; soundOn = false; sayEpoch += 1; sayFor = "";
   try { sound?.off(); } catch { /* звук не важнее комнаты */ }
 }
 function wake() {
   if (!resting) return;
   resting = false;
   document.documentElement.classList.remove("resting");
-  const away = Date.now() - restedAt, started = soundOn ? startSound().then(retune) : null;
+  const away = Date.now() - restedAt, started = soundWanted ? startSound().then(retune) : null;
   scheduleTurn();
   frameLater();
   // Тихий час и музыка: срок шёл и без страницы — вышел, так вышел.

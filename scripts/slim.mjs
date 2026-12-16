@@ -100,7 +100,7 @@ export function slim(source) {
  * Облачная копия: после комментариев уплотняются пробелы только МЕЖДУ лексемами.
  * Строки, сырые части шаблонов (включая String.raw) и регулярные выражения неизменны.
  * Все переносы сохраняются буквально: ASI и номера строк остаются прежними.
- * Страница пока использует прежний slim: её облегчение — отдельное изменение.
+ * Страница с 0.76.15 использует ту же сверку и уплотнение разделителей.
  */
 // Если убрать разделитель, эти сочетания стали бы другим оператором или комментарием.
 const JOINED = ["++", "--", "**", "==", "!=", "<=", ">=", "<<", ">>", "&&", "||", "??", "+=", "-=", "*=", "/=", "%=", "&=", "^=", "|=", "=>", "?.", "...", "//", "/*", "<!--", "-->"];
@@ -214,7 +214,7 @@ export function slimPage(root, { write = true } = {}) {
   const weigh = (map) => html + Object.values(map).reduce((sum, code) => sum + Buffer.byteLength(code), 0);
   for (const name of names) before[name] = readFileSync(join(base, name), "utf8");
   for (const name of names) {
-    try { after[name] = slim(before[name]); } catch (error) {
+    try { after[name] = slimCloud(before[name]); } catch (error) {
       return { page: weigh(before), pageBefore: weigh(before), pageFiles: 0, pageError: `${name}: ${String(error?.message ?? error)}`.slice(0, 200) };
     }
   }

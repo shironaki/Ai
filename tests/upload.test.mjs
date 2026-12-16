@@ -185,7 +185,7 @@ test("страница уходит без комментариев (0.51.0): т
     writeFileSync(join(dir, "tgcloud/handlers/message.js"), "/** Обработчик. */\nexport default async function () { return 1; }\n");
     writeFileSync(join(dir, "miniapp/index.html"), "<!doctype html><!-- разметка остаётся как есть --><title>Комната</title>\n");
     writeFileSync(join(dir, "miniapp/app.js"), "// страница\nimport { step } from \"./logic.js\"; /* посреди строки */ step();\n");
-    writeFileSync(join(dir, "miniapp/logic.js"), "/**\n * Логика.\n */\nexport const step = () => \"// не комментарий\";\n");
+    writeFileSync(join(dir, "miniapp/logic.js"), "/**\n * Логика.\n */\nexport const step=()=>\"// не комментарий\";\n");
     writeFileSync(join(dir, "miniapp/her/tea.js"), "export default { w: 1, h: 1, src: \"data:image/webp;base64,AAAA\" };\n");
     assert.deepEqual(pageFiles(dir), ["app.js", "logic.js"]);
     const script = join(ROOT, "scripts/slim.mjs");
@@ -200,8 +200,8 @@ test("страница уходит без комментариев (0.51.0): т
     const done = run();
     assert.equal(done.status, 0, done.stderr);
     assert.deepEqual(JSON.parse(done.stdout), sized);
-    assert.equal(readFileSync(join(dir, "miniapp/app.js"), "utf8"), "\nimport { step } from \"./logic.js\"; step();\n");
-    assert.equal(readFileSync(join(dir, "miniapp/logic.js"), "utf8"), "\n\n\nexport const step = () => \"// не комментарий\";\n", "номера строк страницы — те же: журнал её ошибок называет строку репозитория");
+    assert.equal(readFileSync(join(dir, "miniapp/app.js"), "utf8"), "\nimport{step}from\"./logic.js\";step();\n");
+    assert.equal(readFileSync(join(dir, "miniapp/logic.js"), "utf8"), "\n\n\nexport const step=()=>\"// не комментарий\";\n", "номера строк страницы — те же: журнал её ошибок называет строку репозитория");
     assert.equal(readFileSync(join(dir, "miniapp/index.html"), "utf8"), html);
     assert.equal(readFileSync(join(dir, "miniapp/her/tea.js"), "utf8"), picture);
     assert.equal(sized.page, Buffer.byteLength(html) + Buffer.byteLength(readFileSync(join(dir, "miniapp/app.js"))) + Buffer.byteLength(readFileSync(join(dir, "miniapp/logic.js"))));
@@ -225,7 +225,7 @@ test("страница уходит без комментариев (0.51.0): т
 
 test("страница проекта облегчается целиком: каждый её файл проходит сверку, комментариев в ней — больше четверти", () => {
   const before = pageFiles(ROOT).reduce((sum, name) => sum + Buffer.byteLength(readFileSync(join(ROOT, "miniapp", name), "utf8")), 0);
-  const after = pageFiles(ROOT).reduce((sum, name) => sum + Buffer.byteLength(slim(readFileSync(join(ROOT, "miniapp", name), "utf8"))), 0);
+  const after = pageFiles(ROOT).reduce((sum, name) => sum + Buffer.byteLength(slimCloud(readFileSync(join(ROOT, "miniapp", name), "utf8"))), 0);
   assert.deepEqual(pageFiles(ROOT), ["album.js", "app.js", "logic.js", "scene.js", "sound.js"]);
   assert.ok(after < before * 0.75, `код страницы: ${before} → ${after} байт`);
   const said = slimPage(ROOT, { write: false });
@@ -310,4 +310,30 @@ test("0.76.9: горизонтальные пробелы уплотняются
     const [a, b] = await Promise.all([load(source), load(out)]);
     assert.deepEqual(b.value, a.value, source);
   }
+});
+
+test("0.76.15: страница уплотняет разделители как облако, не меняя лексемы, ASI и номера строк", () => {
+  const dir = mkdtempSync(join(tmpdir(), "heart-page-spaces-"));
+  const text = 'export function answer () {\n  return\n  `строка  с  пробелами ${ 1 + 2 }`;\n}\n';
+  try {
+    mkdirSync(join(dir, "miniapp")); writeFileSync(join(dir, "miniapp/app.js"), text);
+    slimPage(dir);
+    const out = readFileSync(join(dir, "miniapp/app.js"), "utf8");
+    assert.equal(out, slimCloud(text));
+    assert.ok(sameProgram(text, out));
+    assert.equal(out.split("\n").length, text.split("\n").length);
+    assert.ok(out.includes("строка  с  пробелами"));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+
+test("0.76.15: вес страницы экономится уплотнением, а не переносом кода или поднятием предела", () => {
+  let old = 0, compact = 0;
+  for (const name of pageFiles(ROOT)) {
+    const source = readFileSync(join(ROOT, "miniapp", name), "utf8");
+    const light = slimCloud(source);
+    assert.ok(sameProgram(source, light), name);
+    old += Buffer.byteLength(slim(source)); compact += Buffer.byteLength(light);
+  }
+  assert.ok(old - compact > 40000, `${old} → ${compact}`);
 });

@@ -554,8 +554,8 @@ test("взгляд в сторону картинкой (0.51.0): заплатк
   // вправо. Помогла цель на картинке — жёлтый шарик слева от головы («смотрит на шарик»): у двух поз стоя вышло, у
   // трёх сидя она и с шариком посмотрела вправо. Поэтому «влево» — только у этих четырёх картинок.
   // 0.76.0: и четыре «идёт» — на ходу она косятся в сторону, влево и вправо.
-  assert.deepEqual(gazing.filter(name => sprites[name].lookl), ["home-tea", "home-walk", "home-work", "hoodie-walk", "pajama-walk", "tea", "walk", "work"]);
-  assert.deepEqual(gazing.filter(name => sprites[name].lookr && sprites[name].lookl), ["home-tea", "home-walk", "home-work", "hoodie-walk", "pajama-walk", "tea", "walk", "work"]);
+  assert.deepEqual(gazing.filter(name => sprites[name].lookl), ["home-tea", "home-walk", "home-work", "hoodie-walk", "pajama-walk", "play3", "read", "tea", "tidy", "walk", "work", "work3"]);
+  assert.deepEqual(gazing.filter(name => sprites[name].lookr && sprites[name].lookl), ["home-tea", "home-walk", "home-work", "hoodie-walk", "pajama-walk", "play3", "read", "tea", "tidy", "walk", "work", "work3"]);
   // 0.76.0: взгляд в обе стороны есть у всех — и у четырёх «идёт» тоже.
   assert.deepEqual(gazing.filter(name => !sprites[name].lookr), []);
   for (const name of gazing) {

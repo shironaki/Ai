@@ -330,7 +330,7 @@ export function createSound() {
   }
   // Её голос (0.64.0): расшифрованные реплики остаются в памяти; пока одна звучит, вторая не начинается.
   const spoken = new Map(), VOICE = 2;
-  let speaking = 0, voiceEpoch = 0, lineEpoch = 0;
+  let speaking = 0, voiceEpoch = 0, lineEpoch = 0, powerEpoch = 0;
   const voiceSources = new Map(), babbleSources = new Set();
   // Смена слов отменяет строки, тихий час/off — всю речь. Старый decode не
   // оживает после следующего on; фон комнаты и музыка здесь не трогаются.
@@ -350,8 +350,10 @@ export function createSound() {
   return Object.freeze({
     /** Включить. Зовётся из обработчика нажатия: иначе телефон звука не даст. */
     async on(sky = "rain") {
+      const epoch = ++powerEpoch;
       if (!ensure()) return false;
       try { if (ctx.state !== "running") await ctx.resume(); } catch { return false; }
+      if (epoch !== powerEpoch) return false;
       master.gain.setTargetAtTime(LEVEL, ctx.currentTime, 0.2);
       // Незнакомое слово — дождь: так было всегда (прежняя страница знает только дождь и снег).
       const wanted = Object.hasOwn(BEDS, sky) ? sky : "rain";
@@ -360,6 +362,7 @@ export function createSound() {
       return ctx.state === "running";
     },
     off() {
+      powerEpoch += 1;
       cancelVoice();
       if (!ctx) return;
       clearTimeout(ambient);

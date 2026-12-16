@@ -9,7 +9,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { slim as slimCode } from "../scripts/slim.mjs";
+import { slimCloud as slimCode } from "../scripts/slim.mjs";
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { heart, message, group, reset, last, chats, sdk, toChat, toOwner, calls, source, says, OWNER, KEY, DAY, BUILD } from "./fixtures/kit.mjs";
 
@@ -1590,7 +1590,7 @@ test("страница 0.41.0: позы, погладить, коробка, с�
   assert.equal(logic.demoLook(13, { sky: "snow" }).sky, "snow");
   assert.equal(logic.demoLook(13, {}).sky, "rain");
   assert.ok(logic.demoLook(13, {}).box.line);
-  assert.equal(logic.PAGE, "39");
+  assert.equal(logic.PAGE, "40");
 });
 
 test("адрес страницы: телефон называет его с пробуждением — сердце запоминает, ставит кнопку в меню и говорит о комнате в «статус»", async () => {
@@ -1815,7 +1815,8 @@ test("страница: папка уходит на платформу файл
   // 0.74.0, хвост: накопительный пик громкости за запись (`voiceCollect`) — ещё 400 байт; 383 → 384 КБ.
   // 0.76.0: час сна, названный человеком, доходит до витрины (`clock.hours` и сдвиг её дня) — ещё около 700 байт.
   // Бюджет поднят осознанно: 384 → 386 КБ, без картинок и новых модулей.
-  assert.ok(sent < 386_000, `страница без комментариев весит ${sent} байт — открываться должна сразу`);
+  // 0.76.15: та же токенизация и ASI, уплотнены разделители; бюджет понижен.
+  assert.ok(sent < 350_000, `страница без комментариев весит ${sent} байт — открываться должна сразу`);
   // Не облегчилась (телефон об этом скажет) — уйдёт как лежит: и такая не должна разбухать незаметно.
   // 0.75.3: семь новых поворотов головы (обида, ревность, танец, зевает, сон) — к `scene.js` прибавились
   // комментарии о них; без комментариев страница не выросла вовсе: все кадры лежат отдельными модулями.
@@ -2085,7 +2086,7 @@ test("страница: папка уходит на платформу файл
   assert.match(app, /if \(typeof applyPat !== "function" \|\| typeof demoPat !== "function"\) \{ act\("her"\); return; \}/u);
   // Звук (0.41.0): по умолчанию тихо; включается нажатием; модуль грузится тогда же; чего нет в прежней разметке
   // (кнопки звука, кнопки «на главный экран», строки с ними) — того страница не трогает.
-  assert.match(app, /let sound = null, soundOn = false, soundBusy = false;/u);
+  assert.match(app, /let sound = null, soundOn = false, soundBusy = false, soundWanted = false, soundStart = 0;/u);
   assert.match(app, /\$\("sound"\)\?\.addEventListener\("click"/u);
   assert.match(app, /const button = \$\("home"\);\s+if \(!button \|\| !tg \|\| typeof tg\.addToHomeScreen !== "function" \|\| typeof tg\.checkHomeScreenStatus !== "function"\) return;/u);
   assert.match(app, /const tools = \$\("tools"\);\s+if \(tools\) tools\.hidden = !state\.ready;/u);
@@ -2766,10 +2767,12 @@ test("0.67.0–0.68.0: строки комнаты её голосом (идея
   // когда под рисунком только что встала записанная строка; устаревшие слова не звучат.
   const app = read("miniapp/app.js");
   assert.equal(app.split("\n  sayLines();\n").length - 1, 1, "строки проверяются при каждой перерисовке слов");
-  assert.match(app, /function greetOnce\(\) \{\n {2}if \(!soundOn \|\| greeted \|\| !state\.ready\) return;\n {2}greeted = true;\n {2}greeting = speak\("greet"\)\.catch\(\(\) => false\)\.then\(\(\) => \{ greeting = null; \}\);\n {2}greeting\.then\(sayLines\);/u);
+  assert.match(app, /greeting = null; greeted = ok;/u);
+  assert.match(app, /if \(ok\) sayLines\(\);/u);
   assert.match(app, /const fresh = \(sayLines\(\), Date\.now\(\) - sayAt < VOICE_LATE_MS\);\n {2}if \(event !== "greet" && fresh && await saying > 0\) return false;/u);
   assert.match(app, /if \(greeting\) await greeting;/u);
-  assert.match(app, /const names = may \? logic\.linesToSay\(caption, nameOf, \(key\) => now - \(saidAt\.get\(key\) \?\? -Infinity\) < logic\.SAY_AGAIN_MS\) : \[\];/u);
+  assert.match(app, /const known = may \? logic\.linesToSay\(caption, nameOf\) : \[\];/u);
+  assert.match(app, /const names = known\.filter\(key => now - \(saidAt\.get\(key\) \?\? -Infinity\) >= logic\.SAY_AGAIN_MS\);/u);
   assert.match(app, /if \(!current\(\) \|\| await sound\.voice\(name, voiceBytes\(line\.src\), true, current\) !== true\) break;/u);
   // Очередь слов не растёт без конца: длиннее двадцати секунд — новая строка не берётся (три строки подряд — до неё).
   assert.match(read("miniapp/sound.js"), /const free = line \? \(\) => live\(\) && speaking - ctx\.currentTime < 20 : canSpeak;/u);

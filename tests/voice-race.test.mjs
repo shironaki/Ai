@@ -68,18 +68,19 @@ async function pageFixture(recorded = true) {
   const body = app.slice(start, end).replace('await import("./say/index.js")', "await loadIndex()").replace('await import(`./say/${name}.js`)', "await loadLine(name)");
   let resolve;
   const loaded = new Promise(done => { resolve = done; });
+  let failures = 0;
   const calls = [], state = { ready: true, said: "Первая строка.", her: { key: "уют" } };
   const { maySay, linesToSay, SAY_AGAIN_MS } = await import("../miniapp/logic.js");
-  const env = { state, logic: { maySay, linesToSay, SAY_AGAIN_MS }, sound: { voice: async () => { calls.push("voice"); return true; }, babble: () => { calls.push("babble"); return true; }, cancelVoice: () => calls.push("cancel") }, loadIndex: () => loaded, loadLine: async () => ({ default: { src: "fake" } }) };
+  const env = { state, logic: { maySay, linesToSay, SAY_AGAIN_MS }, sound: { voice: async () => { calls.push("voice"); return true; }, babble: () => { calls.push("babble"); return true; }, cancelVoice: () => calls.push("cancel") }, loadIndex: () => loaded, loadLine: async () => { if (failures-- > 0) throw new Error("сеть"); return { default: { src: "fake" } }; } };
   const made = new Function("env", `
     let {state, logic, sound, loadIndex, loadLine} = env;
-    let soundOn = true, greeted = true, sayFor = "", heardOnce = false, sayAt = 0, saying = Promise.resolve(0), greeting = null;
+    let sayEpoch = 0, soundOn = true, greeted = true, sayFor = "", heardOnce = false, sayAt = 0, sayRetryAt = 0, sayRetryFor = "", saying = Promise.resolve(0), greeting = null;
     const saidAt = new Map(), document = {hidden:false, documentElement:{dataset:{}}};
     const greetOnce = () => {}, voiceBytes = x => x;
     ${body}
-    return {run:sayLines, set:next => {state = {...state,...next}}};
+    return {run:sayLines, retry:()=>{sayRetryAt=0;}, set:next => {state = {...state,...next}}};
   `)(env);
-  return { ...made, calls, release: () => resolve({ nameOf: () => recorded ? "line" : "" }) };
+  return { ...made, calls, fail: () => { failures = 1; }, release: () => resolve({ nameOf: () => recorded ? "line" : "" }) };
 }
 
 test("0.76.14: страница не использует разрешение на речь, сохранённое до загрузки индекса", async () => {
@@ -94,4 +95,107 @@ test("0.76.14: незаписанный старый текст не лепеч�
   const playing = page.run(); page.set({ said: "Другая строка." }); page.release();
   assert.equal(await playing, 0);
   assert.ok(!page.calls.includes("voice") && !page.calls.includes("babble"));
+});
+
+test("0.76.15: off во время resume не включает фон после завершения resume", async () => {
+  const fixture = audioFixture(), kept = globalThis.AudioContext;
+  globalThis.AudioContext = fixture.Audio;
+  const sound = createSound();
+  let resume;
+  fixture.Audio.prototype.resume = function () { return new Promise(done => { resume = () => { this.state = "running"; done(); }; }); };
+  try {
+    const starting = sound.on("calm"); sound.off(); resume();
+    assert.equal(await starting, false);
+    assert.equal(sound.babble("привет"), false, "отменённый resume не создаёт фон и не разрешает речь");
+  } finally { sound.off(); if (kept === undefined) delete globalThis.AudioContext; else globalThis.AudioContext = kept; }
+});
+
+test("0.76.15: A→B→A до загрузки индекса не озвучивает старое A второй раз", async () => {
+  const page = await pageFixture();
+  const first = page.run();
+  page.set({ said: "Вторая строка." }); const second = page.run();
+  page.set({ said: "Первая строка." }); const third = page.run(); page.release();
+  assert.deepEqual(await Promise.all([first, second, third]), [0, 0, 1]);
+  assert.equal(page.calls.filter(x => x === "voice").length, 1);
+});
+
+async function powerFixture() {
+  const { readFileSync } = await import("node:fs");
+  const app = readFileSync(new URL("../miniapp/app.js", import.meta.url), "utf8");
+  const body = app.slice(app.indexOf("async function startSound() {"), app.indexOf("const ring =", app.indexOf("async function startSound() {")))
+    .replace('(await import("./sound.js"))', '(await loadSound())');
+  let release; const loaded = new Promise(done => { release = done; });
+  let starts = 0, stops = 0;
+  const sound = { on: async () => { starts++; return true; }, off: () => { stops++; } };
+  const made = new Function("loadSound", `
+    let sound = null, soundOn = false, soundBusy = false, soundWanted = false, soundStart = 0, sayFor = "", sayEpoch = 0;
+    const canSound = true, document = {hidden:false}; let resting = false;
+    const paintSound = () => {}, soundScene = () => {}, skyOf = () => "calm", greetOnce = () => {};
+    ${body}
+    return {start:startSound, stop:stopSound, hide:()=>{document.hidden=true;resting=true;}, status:()=>({soundOn,soundBusy})};
+  `)(() => loaded);
+  return { ...made, release: () => release({ createSound: () => sound }), counts: () => ({ starts, stops }) };
+}
+
+test("0.76.15: stop во время import звука не включает его позже", async () => {
+  const page = await powerFixture(), starting = page.start(); page.stop(); page.release();
+  assert.equal(await starting, null, "отмена отличается от ошибки телефона");
+  assert.equal(page.status().soundOn, false); assert.equal(page.counts().starts, 0);
+});
+
+test("0.76.15: сворачивание во время import звука не запускает AudioContext скрытой страницы", async () => {
+  const page = await powerFixture(), starting = page.start(); page.hide(); page.release();
+  assert.equal(await starting, null); assert.equal(page.status().soundOn, false); assert.equal(page.counts().starts, 0);
+});
+
+
+test("0.76.15: неудачный import записи не делает эту подпись навсегда немой", async () => {
+  const page = await pageFixture(); page.fail(); page.release();
+  assert.equal(await page.run(), 0);
+  assert.equal(await page.run(), 0, "повтор сети не запускается на каждом кадре");
+  page.retry();
+  assert.equal(await page.run(), 1);
+});
+
+test("0.76.15: недавно сказанная запись не заменяется лепетом", async () => {
+  const page = await pageFixture(); page.release(); assert.equal(await page.run(), 1);
+  page.set({ said: "Другая подпись." }); assert.equal(await page.run(), 0);
+  assert.ok(!page.calls.includes("babble"), "все известные строки на паузе повтора — это тишина, не незаписанный текст");
+});
+
+async function greetingFixture(allowed, result) {
+  const { readFileSync } = await import("node:fs");
+  const app = readFileSync(new URL("../miniapp/app.js", import.meta.url), "utf8");
+  const body = app.slice(app.indexOf("function greetOnce() {"), app.indexOf("function sayLines() {"));
+  return new Function("allowed", "result", `
+    let soundOn=true, greeted=false, voiceAt=0, greeting=null, calls=0, lines=0;
+    const state={ready:true},document={hidden:false},logic={voiceFor:()=>allowed,VOICE_GAP_MS:4000};
+    const speak=async()=>{calls++;return result;},sayLines=()=>{lines++;};
+    ${body}
+    return {run:async()=>{greetOnce();if(greeting) await greeting;return {greeted,calls,lines};}};
+  `)(allowed, result);
+}
+
+test("0.76.15: приветствие сна/тишины не расходуется и не выдаётся за прозвучавшее", async () => {
+  const quiet = await greetingFixture(false, true);
+  assert.deepEqual(await quiet.run(), { greeted: false, calls: 0, lines: 0 });
+  const failed = await greetingFixture(true, false);
+  assert.deepEqual(await failed.run(), { greeted: false, calls: 1, lines: 0 });
+  const said = await greetingFixture(true, true);
+  assert.deepEqual(await said.run(), { greeted: true, calls: 1, lines: 1 });
+  assert.deepEqual(await said.run(), { greeted: true, calls: 1, lines: 1 });
+});
+
+test("0.76.15: отмена включения основной кнопкой не стирает выбор и не пишет отказ телефона", async () => {
+  const { readFileSync } = await import("node:fs");
+  const app = readFileSync(new URL("../miniapp/app.js", import.meta.url), "utf8");
+  const start = app.indexOf('$("sound")?.addEventListener("click", async () => {');
+  const body = app.slice(start + app.slice(start).indexOf("{") + 1, app.indexOf('\n});', start));
+  const calls = [];
+  await new Function("calls", `return (async()=>{
+    let state={},soundBusy=false,soundOn=false;
+    const startSound=async()=>null,stopSound=()=>calls.push("stop"),keepSound=()=>calls.push("keep"),retune=()=>calls.push("retune"),paint=()=>calls.push("warn");
+    ${body}
+  })()`)(calls);
+  assert.deepEqual(calls, []);
 });
