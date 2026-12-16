@@ -46,7 +46,7 @@ test("упаковка: запись шаблонной строкой возв�
   }
 });
 
-test("упаковка: модули словаря — тот же словарь, что в документе, и буква в них весит байт", () => {
+test("упаковка: модули словаря — тот же словарь, формат и строки совпадают с документом", () => {
   const text = readFileSync(SOURCE, "utf8"), { sections } = parseCatalogue(text);
   // Распакованное — ровно то, что разобрано из документа: темы, вызовы, шаблоны, строки, пометки.
   assert.deepEqual(SECTIONS, sections);
@@ -54,15 +54,16 @@ test("упаковка: модули словаря — тот же словар
   let rows = 0;
   for (const name of PARTS) {
     const file = readFileSync(join(DIRECTORY, name), "utf8"), body = file.slice(file.indexOf("export const PART = "));
-    // Одна тема — одна строка: правка темы меняет в истории одну строку модуля.
+    // Одна тема — одна строка; смена таблицы !2 может менять ссылки и в других строках.
     const lines = body.split("\n");
-    assert.equal(lines[0], "export const PART = `!1");
-    assert.equal(lines[1], "[");
+    assert.equal(lines[0], "export const PART = `!2");
+    assert.match(lines[1], /^\[(?:#[A-Za-z]{4,}#(?:,#[A-Za-z]{4,}#)*)?\]$/u);
+    assert.equal(lines[2], "[");
     assert.equal(lines.at(-2), "]`;");
-    rows += lines.length - 4;
-    // Вне шапки-комментария почти всё — в один байт: кириллицей остались только редкие заглавные, «ъ» и то, что было латиницей.
-    const heavy = Buffer.byteLength(body) - body.length;
-    assert.ok(heavy < body.length * 0.03, `${name}: лишних байт ${heavy} на ${body.length} знаков`);
+    rows += lines.length - 5;
+    // PUA-ссылки стоят три байта: прежняя доля однобайтных букв больше не мера веса.
+    // Реальная чистая экономия с декодером проверяется ниже на всём корпусе.
+    assert.match(body, /[\uE000-\uE3FF]/u, "повторы действительно заменены ссылками");
     assert.ok(!body.includes("\""), `${name}: кавычек в упакованном нет — в запросе каждая стоила бы два байта`);
     assert.equal(made[name].replace(/\r\n/gu, "\n"), file.replace(/\r\n/gu, "\n"));
   }
@@ -91,7 +92,7 @@ test("0.76.10: структурный формат обратим, а прежн
 test("0.76.10: неизвестный формат и повреждённая структура не превращаются в пустой словарь", async () => {
   const { packSection, SECTION_FORMAT } = await import("../tgcloud/lib/pack.js");
   assert.equal(typeof packSection, "function");
-  assert.throws(() => unpack("!2\n" + pack([])), /формат/u);
+  assert.throws(() => unpack("!3\n" + pack([])), /формат/u);
   for (const value of [null, {}, [null], [["имя", 0, 0]], [["имя", 1, 0, []]], [["имя", [1], 0, []]], [["имя", 0, {}, []]], [["имя", 0, 0, [5]]], [["имя", 0, 0, [["tag", "text", "extra"]]]]]) {
     assert.throws(() => unpack(SECTION_FORMAT + pack(value)), /словар/u, JSON.stringify(value));
   }
@@ -112,4 +113,54 @@ test("0.76.10: весь корпус сохраняет порядок и все
   // Консервативно вычитаем ВЕСЬ нынешний декодер, а не только добавленные строки.
   const decoder = Buffer.byteLength(JSON.stringify(slimCloud(readFileSync(join(ROOT, "tgcloud/lib/pack.js"), "utf8"))));
   assert.ok(cost(old) - cost(next) - decoder >= 40_000, `чистая экономия не меньше ${cost(old) - cost(next) - decoder} Б`);
+});
+
+test("0.76.12: повторы слов обратимы, спецзнаки и старые форматы сохранены", async () => {
+  const { packSections, FRAGMENT_FORMAT, SECTION_FORMAT, packSection } = await import("../tgcloud/lib/pack.js");
+  assert.equal(typeof packSections, "function");
+  assert.equal(FRAGMENT_FORMAT, "!2\n");
+  const sections = [{ n: "повторы", w: ["привет привет привет привет"], p: [], l: [
+    ["хозяин", "привет ".repeat(60) + "\uE000\uE3FF\uF000\uF000\uE000 😏 ` ${x} \"\\\n\u0000\u2028"],
+    ["", ""], ["", "toString constructor __proto__ hellohello hellohello hellohello hellohello"],
+  ] }];
+  const frozen = JSON.stringify(sections);
+  const encoded = packSections(sections);
+  assert.ok(encoded.startsWith(FRAGMENT_FORMAT));
+  assert.deepEqual(unpack(encoded), sections);
+  assert.deepEqual(unpack(SECTION_FORMAT + `[${sections.map(packSection).join(",")}]`), sections);
+  assert.deepEqual(unpack(pack(sections)), sections);
+  assert.equal(JSON.stringify(sections), frozen);
+  assert.equal(packSections(sections), encoded, "сборка детерминирована");
+  assert.deepEqual(unpack(packSections([])), []);
+  assert.throws(() => packSections(new Array(2)), /словар/u);
+  for (let i = 0; i < 48; i++) {
+    const marker = String.fromCharCode(0xE000 + i * 21);
+    const row = { n: marker, w: [], p: [], l: [["", ("привет ".repeat(i) + marker + "\uF000\uF000\uE3FF\u0000\r\n😏")]] };
+    assert.deepEqual(unpack(packSections([row])), [row]);
+  }
+});
+
+test("0.76.12: повреждённая таблица, ссылка и escape не принимаются молча", async () => {
+  const { FRAGMENT_FORMAT } = await import("../tgcloud/lib/pack.js");
+  assert.equal(FRAGMENT_FORMAT, "!2\n");
+  for (const data of ["", "[]", "null\n[]", "{}\n[]", "[1]\n[]", '[#abc#]\n[]', '[#abcd#,#abcd#]\n[]', '[#abcd#]\n[\uE001]', '[]\n\uF000', '[]\n\uF000A', '[#abcd#]\n{}', '[#abcd#]\n[\uE3FF]', '[#abcd#]\n[null]']) {
+    assert.throws(() => unpack(FRAGMENT_FORMAT + data), undefined, JSON.stringify(data));
+  }
+});
+
+test("0.76.12: весь корпус без потерь; чистая экономия повторов с полным декодером ≥50 КБ", async () => {
+  const { packSections, packSection, SECTION_FORMAT } = await import("../tgcloud/lib/pack.js");
+  assert.equal(typeof packSections, "function");
+  const { sections } = parseCatalogue(readFileSync(SOURCE, "utf8"));
+  let before = 0, after = 0;
+  // Два самостоятельных модуля, а не одна таблица с заниженной ценой.
+  for (const half of [sections.slice(0, Math.ceil(sections.length / 2)), sections.slice(Math.ceil(sections.length / 2))]) {
+    const old = SECTION_FORMAT + `[\n${half.map(packSection).join(",\n")}\n]`;
+    const next = packSections(half);
+    assert.deepEqual(unpack(next), half);
+    before += Buffer.byteLength(JSON.stringify(literal(old)));
+    after += Buffer.byteLength(JSON.stringify(literal(next)));
+  }
+  const decoder = Buffer.byteLength(JSON.stringify(slimCloud(readFileSync(join(ROOT, "tgcloud/lib/pack.js"), "utf8"))));
+  assert.ok(before - after - decoder >= 50_000, `чистая экономия ${before - after - decoder} Б`);
 });

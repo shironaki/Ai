@@ -1590,7 +1590,7 @@ test("страница 0.41.0: позы, погладить, коробка, с�
   assert.equal(logic.demoLook(13, { sky: "snow" }).sky, "snow");
   assert.equal(logic.demoLook(13, {}).sky, "rain");
   assert.ok(logic.demoLook(13, {}).box.line);
-  assert.equal(logic.PAGE, "36");
+  assert.equal(logic.PAGE, "37");
 });
 
 test("адрес страницы: телефон называет его с пробуждением — сердце запоминает, ставит кнопку в меню и говорит о комнате в «статус»", async () => {
@@ -2993,5 +2993,16 @@ test("0.76.0: час сна, названный человеком, знает �
   for (const bed of [23 * 60 + 50, 23 * 60 + 55]) {
     assert.equal(logic.demoLook(23, { minute: 0, hours: { bed } }).her.key, "уют", `bed=${bed}: 23:00 — ещё вечер`);
     assert.equal(logic.demoLook(23, { minute: 55, hours: { bed } }).her.key, "сон", `bed=${bed}: 23:55 — уже спит`);
+  }
+});
+
+test("0.76.12: взгляд у чтения на ковре в обоих прежних нарядах — заплаткой, без новой позы", () => {
+  for (const name of ["read2", "home-read2"]) {
+    const sprite = SPRITES[name];
+    assert.ok(sprite.lookr, `${name}: добавлен взгляд`);
+    assert.deepEqual([sprite.lookr.x, sprite.lookr.y, sprite.lookr.w, sprite.lookr.h], [170, 88, 114, 44]);
+    assert.match(drawSprite(name, sprite), new RegExp(`id="r-her-${name}-lookr"`, "u"));
+    assert.ok(sprite.blink && sprite.smile, `${name}: прежняя мимика осталась`);
+    assert.match(sprite.lookr.src, /^data:image\/webp;base64,/u);
   }
 });

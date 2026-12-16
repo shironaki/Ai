@@ -14,6 +14,8 @@
  * Модуль словаря хранит одну строку. С 0.76.10 префикс !1 и перенос обозначают структурный формат:
  * [имя, вызовы или 0, шаблоны или 0, строки]. Строка без пометок хранится текстом, с пометками — парой.
  * JSON пропущен через `swap`; `unpack` восстанавливает прежние объекты n/w/p/l. Старый JSON тоже читается.
+ * С 0.76.12 !2 добавляет таблицу повторов ASCII-слов и одношаговые ссылки PUA.
+ * Литеральные PUA экранируются; таблица и каждая ссылка проверяются, !1 по-прежнему читается.
  * Платформе тут нечего не поддержать: `charCodeAt`, `String.fromCharCode`, `JSON.parse` и типизированный массив.
  *
  * Таблицу менять нельзя без пересборки словаря (`npm run phrases`): тест `tests/phrases.test.mjs` сверяет
@@ -71,10 +73,54 @@ export function packSection(section) {
   return pack([n, w.length ? w : 0, p.length ? p : 0, l.map(([tag, text]) => tag ? [tag, text] : text)]);
 }
 
+/** Словарь повторяющихся слов поверх !1. Таблица своя для каждой половины. */
+export const FRAGMENT_FORMAT = "!2\n";
+const WORD = /[A-Za-z]{4,}/gu;
+const TOKEN_FIRST = 0xE000, TOKEN_COUNT = 1024;
+const ESCAPE = "\uF000";
+
+/** Сборка без сетевых/архивных зависимостей; лексикографический порядок не зависит от локали. */
+export function packSections(sections) {
+  if (!Array.isArray(sections)) badSection();
+  const body = `[\n${Array.from(sections, packSection).join(",\n")}\n]`;
+  const counts = new Map();
+  for (const [word] of body.matchAll(WORD)) counts.set(word, (counts.get(word) ?? 0) + 1);
+  const gain = (word, count) => count * (word.length - 3) - word.length - 3;
+  const words = [...counts].filter(([word, count]) => gain(word, count) > 0)
+    .sort(([a, na], [b, nb]) => gain(b, nb) - gain(a, na) || (a < b ? -1 : a > b ? 1 : 0))
+    .slice(0, TOKEN_COUNT).map(([word]) => word);
+  const codes = new Map(words.map((word, index) => [word, String.fromCharCode(TOKEN_FIRST + index)]));
+  // Литеральные знаки служебного диапазона сначала экранируются. Замена одношаговая:
+  // результат раскрытия не декодируется повторно, даже если в исходнике были токены.
+  const encoded = body.replace(/[\uE000-\uE3FF\uF000]/gu, value => ESCAPE + value).replace(WORD, word => codes.get(word) ?? word);
+  // В таблице только ASCII-буквы. # вместо кавычек экономит JSON-экранирование,
+  // а содержимое обязательно проверяется до использования при чтении.
+  return FRAGMENT_FORMAT + JSON.stringify(words).replaceAll('"', '#') + "\n" + encoded;
+}
+
+function expandFragments(source) {
+  const newline = source.indexOf("\n");
+  if (newline < 0) badSection();
+  const words = JSON.parse(source.slice(0, newline).replaceAll('#', '"'));
+  if (!strings(words) || words.length > TOKEN_COUNT || new Set(words).size !== words.length
+    || words.some(word => !/^[A-Za-z]{4,}$/u.test(word))) badSection();
+  return source.slice(newline + 1).replace(/\uF000([\s\S])|([\uE000-\uE3FF])|\uF000/gu, (value, escaped, token) => {
+    if (escaped !== undefined) {
+      if (!/^[\uE000-\uE3FF\uF000]$/u.test(escaped)) badSection();
+      return escaped;
+    }
+    if (!token) badSection();
+    const word = words[token.charCodeAt(0) - TOKEN_FIRST];
+    if (word === undefined) badSection();
+    return word;
+  });
+}
+
 /** Упакованный текст → значение; прежние модули словаря читаются без пересборки. */
 export function unpack(text) {
   const source = String(text);
   if (!source.startsWith("!")) return JSON.parse(swap(source));
+  if (source.startsWith(FRAGMENT_FORMAT)) return unpack(SECTION_FORMAT + expandFragments(source.slice(FRAGMENT_FORMAT.length)));
   if (!source.startsWith(SECTION_FORMAT)) throw new Error("неизвестный формат словаря");
   const rows = JSON.parse(swap(source.slice(SECTION_FORMAT.length)));
   if (!Array.isArray(rows)) badSection();

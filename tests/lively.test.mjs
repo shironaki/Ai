@@ -546,7 +546,7 @@ test("взгляд в сторону картинкой (0.51.0): заплатк
   const sprites = {};
   for (const file of readdirSync(folder)) sprites[file.replace(/\.js$/u, "")] = (await import(new URL(file, folder))).default;
   const gazing = Object.keys(sprites).filter(name => sprites[name].lookr || sprites[name].lookl).sort();
-  const poses = ["play3", "read", "tea", "tea3", "tidy", "work", "work2", "work3"];
+  const poses = ["play3", "read", "read2", "tea", "tea3", "tidy", "work", "work2", "work3"];
   // 0.76.0: взгляд есть и у всех четырёх «идёт» — она не поза, но глаза у неё те же.
   const strides = ["walk", "home-walk", "pajama-walk", "hoodie-walk"];
   assert.deepEqual(gazing, [...poses.map(name => `home-${name}`), ...poses, ...strides].sort());
