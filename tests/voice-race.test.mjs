@@ -287,3 +287,84 @@ test("0.76.16: отменённая до начала строка не счит
   page.cancelPending(); page.set({ said: "Первая строка!" });
   assert.equal(await page.run(), 1, "отменённая очередь освобождает паузу повтора");
 });
+
+for (const mode of ["lines", "all", "off"]) test(`0.76.17: отмена завершает Promise зависшего decode без callback — ${mode}`, async () => {
+  await withSound(async (sound, fixture) => {
+    let result = "pending";
+    const waiting = sound.voice("hung", new ArrayBuffer(8), true).then(value => { result = value; });
+    await settle(); assert.equal(result, "pending");
+    if (mode === "off") sound.off(); else sound.cancelVoice(mode === "lines");
+    await settle(); const observed = result;
+    // Завершить и на старом коде, чтобы красный тест не оставлял висящий ресурс.
+    fixture.pending.shift()(); await waiting;
+    assert.equal(observed, false, "отмена не должна ждать callback телефона");
+  });
+});
+
+test("0.76.17: поздний decode отменённого события не наполняет кэш короткого голоса", async () => {
+  await withSound(async (sound, fixture) => {
+    const old = sound.voice("cancelled", new ArrayBuffer(8)); sound.cancelVoice();
+    fixture.pending.shift()(); assert.equal(await old, false);
+    assert.equal(sound.knows("cancelled"), false);
+  });
+});
+
+test("0.76.17: отмена строк прерывает их decode, не затрагивая decode приветствия", async () => {
+  await withSound(async (sound, fixture) => {
+    let result = "pending";
+    const greet = sound.voice("greet", new ArrayBuffer(8));
+    const line = sound.voice("line", new ArrayBuffer(8), true).then(value => { result = value; });
+    sound.cancelVoice(true); await settle(); const observed = result;
+    fixture.pending[0](); fixture.pending[1]();
+    assert.equal(await greet, true); await line;
+    assert.equal(observed, false); assert.equal(sound.knows("greet"), true);
+    assert.equal(fixture.voices.length, 1);
+  });
+});
+
+test("0.76.17: отмена decode и новое включение не дают позднему callback затронуть новую запись", async () => {
+  await withSound(async (sound, fixture) => {
+    const old = sound.voice("old", new ArrayBuffer(8), true);
+    sound.off(); await sound.on("calm");
+    const fresh = sound.voice("fresh", new ArrayBuffer(8), true);
+    fixture.pending[1](); assert.equal(await fresh, true);
+    fixture.pending[0](); assert.equal(await old, false);
+    assert.equal(fixture.voices.length, 1); assert.ok(!fixture.voices[0].node.stopped);
+  });
+});
+
+test("0.76.17: зависший decode ограничен15с, поздний ответ не оживляет его", async t => {
+  await withSound(async (sound, fixture) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    try {
+      let result = "pending";
+      const hung = sound.voice("timeout", new ArrayBuffer(8), true).then(value => { result = value; });
+      t.mock.timers.tick(14999); await settle(); assert.equal(result, "pending");
+      t.mock.timers.tick(1); await settle(); assert.equal(result, false); await hung;
+      fixture.pending.shift()(); await settle(); assert.equal(fixture.voices.length, 0);
+      const fresh = sound.voice("fresh", new ArrayBuffer(8), true); fixture.pending.shift()();
+      assert.equal(await fresh, true);
+    } finally { t.mock.timers.reset(); }
+  });
+});
+
+for (const mode of ["resolve", "reject", "throw"]) test(`0.76.17: decode поддерживает Promise без callback и отказ — ${mode}`, async () => {
+  await withSound(async (sound, fixture) => {
+    fixture.Audio.ctx.decodeAudioData = () => {
+      if (mode === "throw") throw new Error("decoder");
+      return mode === "resolve" ? Promise.resolve({ duration: 2, speech: true }) : Promise.reject(new Error("decoder"));
+    };
+    assert.equal(await sound.voice("promise", new ArrayBuffer(8), true), mode === "resolve");
+    assert.equal(fixture.voices.length, mode === "resolve" ? 1 : 0);
+  });
+});
+
+test("0.76.17: callback и Promise одного decode ставят источник только один раз", async () => {
+  await withSound(async (sound, fixture) => {
+    fixture.Audio.ctx.decodeAudioData = (bytes, done) => {
+      const buffer = { duration: 2, speech: true }; done(buffer); return Promise.resolve(buffer);
+    };
+    assert.equal(await sound.voice("both", new ArrayBuffer(8), true), true);
+    await settle(); assert.equal(fixture.voices.length, 1);
+  });
+});

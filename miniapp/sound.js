@@ -331,7 +331,7 @@ export function createSound() {
   // Её голос (0.64.0): расшифрованные реплики остаются в памяти; пока одна звучит, вторая не начинается.
   const spoken = new Map(), VOICE = 2;
   let speaking = 0, voiceEpoch = 0, lineEpoch = 0, powerEpoch = 0;
-  const voiceSources = new Map(), babbleSources = new Set(), voiceWaiters = new Set();
+  const voiceSources = new Map(), babbleSources = new Set(), voiceWaiters = new Set(), decoding = new Set();
   const wakeVoice = () => { for (const done of [...voiceWaiters]) done(); };
   async function voiceRoom(valid) {
     while (valid() && speaking - ctx.currentTime >= 20) {
@@ -343,6 +343,20 @@ export function createSound() {
     }
     return valid();
   }
+  function decodeVoice(bytes, valid) {
+    return new Promise(resolve => {
+      let timer, finished = false;
+      const done = buffer => {
+        if (finished) return;
+        finished = true; clearTimeout(timer); decoding.delete(cancel);
+        resolve(valid() ? buffer : null);
+      };
+      const cancel = () => { if (!valid()) done(null); };
+      decoding.add(cancel); timer = setTimeout(() => done(null), 15000);
+      try { ctx.decodeAudioData(bytes, done, () => done(null))?.then?.(done, () => done(null)); }
+      catch { done(null); }
+    });
+  }
   // Смена слов отменяет строки, тихий час/off — всю речь. Старый decode не
   // оживает после следующего on; фон комнаты и музыка здесь не трогаются.
   function cancelVoice(linesOnly = false) {
@@ -350,6 +364,7 @@ export function createSound() {
     lineEpoch += 1;
     if (!linesOnly) { voiceEpoch += 1; stopHum(); }
     wakeVoice();
+    for (const cancel of [...decoding]) cancel();
     for (const [from, item] of voiceSources) if (!linesOnly || item.line) {
       if (item.at > (ctx?.currentTime ?? 0)) pending.push(item.name);
       try { from.stop(); } catch { /* уже закончилась */ }
@@ -415,8 +430,8 @@ export function createSound() {
       let buffer = spoken.get(name);
       if (!buffer) {
         if (!bytes) return false;
-        try { buffer = await new Promise((done, fail) => { ctx.decodeAudioData(bytes, done, fail)?.catch?.(() => {}); }); } catch { return false; }
-        if (!line) spoken.set(name, buffer);
+        buffer = await decodeVoice(bytes, valid);
+        if (buffer && valid() && !line) spoken.set(name, buffer);
       }
       if (!buffer || !valid()) return false;
       while (!free()) { if (!line || !await voiceRoom(valid)) return false; }

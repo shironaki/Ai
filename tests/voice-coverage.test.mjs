@@ -54,8 +54,8 @@ test("0.76.13: шесть улыбок и четыре взгляда сущес
   const art = await artCoverage();
   assert.equal(art.total, 70);
   assert.equal(art.smile, 51);
-  assert.equal(art.gaze, 30);
-  assert.equal(art.both, 14);
+  assert.equal(art.gaze, 35);
+  assert.equal(art.both, 15);
   assert.equal(art.turns, 24);
   for (const name of ["tired2", "home-tired2", "pajama-tired2", "hoodie-tea", "hoodie-read", "hoodie-work"]) assert.ok(!art.missingSmile.includes(name));
   for (const name of ["tea4", "home-tea4", "play", "home-play"]) assert.ok(!art.missingGaze.includes(name));
@@ -75,8 +75,8 @@ test("0.76.14: все моргающие позы улыбаются; каждо
   const art = await artCoverage();
   assert.deepEqual(art.missingSmile, []);
   assert.equal(art.smile, art.blink);
-  assert.equal(art.missingDirections.length, 58);
-  assert.equal(new Set(art.missingDirections.map(item => `${item.name}/${item.direction}`)).size, 58);
+  assert.equal(art.missingDirections.length, 52);
+  assert.equal(new Set(art.missingDirections.map(item => `${item.name}/${item.direction}`)).size, 52);
   assert.equal(art.missingTurns.length, 42);
   assert.ok(!art.missingTurns.some(name => name.endsWith("walk")));
   assert.ok(art.missingDirections.some(item => item.name === "home-tea4" && item.direction === "lookl"));
@@ -102,4 +102,11 @@ test("0.76.16: шесть принятых взглядов, две разные
   assert.ok(!art.missingDirections.some(item => item.name === "books" && item.direction === "lookl"));
   assert.ok(!art.missingDirections.some(item => item.name === "hoodie-read" && item.direction === "lookr"));
   for (const [name, direction] of [["books", "lookr"], ["hoodie-read", "lookl"], ["pajama-read", "lookl"], ["pajama-read", "lookr"]]) assert.ok(art.missingDirections.some(item => item.name === name && item.direction === direction));
+});
+
+
+test("0.76.17: шесть новых направлений приняты, четыре неверных не засчитаны", async () => {
+  const art = await artCoverage();
+  for (const [name, direction] of [["tired2", "lookr"], ["pout2", "lookl"], ["pout2", "lookr"], ["home-books", "lookl"], ["hoodie-work", "lookr"], ["pajama-tea", "lookr"]]) assert.ok(!art.missingDirections.some(item => item.name === name && item.direction === direction), `${name}/${direction}`);
+  for (const [name, direction] of [["tired2", "lookl"], ["home-books", "lookr"], ["hoodie-work", "lookl"], ["pajama-tea", "lookl"]]) assert.ok(art.missingDirections.some(item => item.name === name && item.direction === direction), `${name}/${direction}`);
 });
