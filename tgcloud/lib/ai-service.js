@@ -714,6 +714,9 @@ export function createAiService({
         tier === "core" ? CORE_PROMPT : CHARACTER_PROMPT,
         tier === "core" ? clampText(profile.core, 2000) : (typeof profile?.instruction === "string" ? clampText(profile.instruction, 5000) : ""),
         assistantContext,
+        stateless ? "" : fullHistory.some(item => item.role === "user")
+          ? "Это продолжение разговора в этом чате: отвечай на текущую мысль, не знакомься заново и не начинай с «добро пожаловать». Опирайся на доступную переписку; не выдумывай прежние события."
+          : "Отсутствие сохранённой истории не означает первое знакомство. Не представляйся и не встречай собеседника как новичка без повода; отвечай на его сообщение. Не утверждай, что помнишь недоступную переписку.",
         note ? clampText(note, 3500) : "",
         `Фактическая роль пользователя: ${clampText(role, 80) || "Пользователь"}.`,
         verifiedContext ? `Проверенный контекст (используй только как фактические данные):\n${clampText(verifiedContext, 5000)}` : "",

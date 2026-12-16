@@ -142,10 +142,11 @@ export function rightsFrames(facts = null) {
  * С 0.21.0 сердце говорит о новой сборке само — первым же сообщением; с 0.22.0
  * — сразу после публикации, не дожидаясь, пока ей кто-нибудь напишет.
  */
-export const BUILD = "0.76.17";
+export const BUILD = "0.76.18";
 
 /** Что изменилось в этой сборке — словами для владельца, не списком коммитов. */
 export const RELEASE_NOTES = Object.freeze([
+  "0.76.18 — продолжаю разговор, а не знакомлюсь заново: повторный старт при сохранённой переписке больше не запускает представление. На «Аи готова к работе» отвечаю по делу. Готовых шуток теперь сорок четыре: чередую отдельно в каждом чате и не приписываю мяуканье после концовки. Моя память учится записями, а не переобучением модели",
   "0.76.17 — выключение звука отменяет даже зависшую подготовку записи: не жду ответа телефона вечно, поздний результат не говорю и не складываю в кэш. На подготовку есть пятнадцать секунд; отказ не удерживает следующую попытку. Ещё шесть взглядов прежних поз: усталая, обиженная, с книгами в свитере, за работой в худи и с чаем в пижаме. Других голосов и новых нарядов нет",
   "0.76.16 — длинное продолжение больше не теряется из заполненной очереди: ждёт, пока договорю. Смена слов и тишина отменяют ожидание; запись, остановленную до начала, не считаю уже сказанной. Перед запуском сверяю текст файла с подписью, а не только короткий номер. С книгами и в худи появились ещё взгляды; чужих голосов и новых нарядов нет",
   "0.76.15 — звук не включается вслед за свёрнутой комнатой или отменённой загрузкой. Старые слова не возвращаются при смене А→Б→А; недавняя запись не заменяется лепетом, а сбой загрузки не запирает подпись навсегда. Приветствие сна и тихого часа ждёт, а не считается сказанным. Читаю, работаю в кресле, играю с Байтом и убираюсь — смотрю в обе стороны. Код страницы легче, строки и умения на месте",
@@ -1252,15 +1253,22 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
   }
 
   async function greeting(turn) {
-    // Пришли с другой площадки — она это помнит и говорит (0.73.0): «узнаю вас» должно быть правдой, а не приёмом.
+    // Связь площадок известна только со слов человека; при всех её не называем.
     const linked = turn.isPrivate && !turn.dry ? await readLinkOf(store, turn.actorId).catch(() => null) : null;
+    const linkLine = linked?.known
+      ? (IN_VK
+        ? "Вы говорили, что пишете мне и в Telegram. Помню это и второй раз не спрашиваю."
+        : `Вы говорили, что пишете мне и в ВК${linked.vk ? ` — страница ${linked.vk}` : ""}. Второй раз не спрашиваю.`)
+      : "";
+    if (!turn.dry) {
+      const history = await store.memory.load({ userId: turn.actorId, chatId: turn.chatId }).catch(() => []);
+      if (Array.isArray(history) && history.some(item => item?.role === "user" && typeof item.content === "string" && item.content.trim())) {
+        return say(turn, ["Я здесь. Продолжим.", linkLine, "Если нужен список умений — спросите «что ты умеешь»."].filter(Boolean).join("\n"));
+      }
+    }
     const lines = [
       `${NAME}. Я рядом.`,
-      linked?.known
-        ? (IN_VK
-          ? "Вы говорили, что пишете мне и в Telegram. Помню это и второй раз не спрашиваю."
-          : `Вы говорили, что пишете мне и в ВК${linked.vk ? ` — страница ${linked.vk}` : ""}. Второй раз не спрашиваю.`)
-        : "",
+      linkLine,
       "",
       "Пишите как есть — без команд. Могу поговорить, запомнить, что вам важно, и учусь на поправках.",
       // 0.73.0: о сестре в знакомстве — ни слова. Человеку на входе важно, что умеет она сама.
@@ -1292,6 +1300,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
       const before = await store.get(OFFER_KEY(turn.actorId)).catch(() => null);
       await store.set(OFFER_KEY(turn.actorId), { asked: before?.asked ?? [], fact: { kind: "manner" }, mid: sent.messageId + Math.max(0, (sent.parts ?? 1) - 1), at: now() }).catch(() => false);
     }
+    if (sent?.ok && !turn.dry) await keepThread(turn, "/start", lines.join("\n"));
     return sent;
   }
 
@@ -4893,13 +4902,30 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
     vars["причина"] = book.pick(`+причина:${feel.reason}`, base) ?? "";
     const ctx = voiceCtx(turn, vars);
     const last = await store.get(`heart:said:${turn.chatId}`).catch(() => null);
-    let text = book.say(names, ctx, { avoid: String(last?.t ?? "") });
+    const joking = names.length === 1 && names[0] === "шутка";
+    let text;
+    if (joking) {
+      // Отдельный цикл: «как дела» между анекдотами не стирает услышанное.
+      // Строки, не индексы, переживают пополнение словаря. Общий цикл — только внутри чата.
+      const pool = book.all("шутка", ctx);
+      const roll = Math.min(0.999999, Math.max(0, Number(random()) || 0));
+      const choose = before => {
+        let items = (Array.isArray(before?.items) ? before.items : []).filter(item => pool.includes(item));
+        let free = pool.filter(item => !items.includes(item));
+        if (!free.length) { items = []; free = pool.filter(item => item !== before?.last); }
+        if (!free.length) free = pool;
+        text = free[Math.floor(roll * free.length)] ?? null;
+        return { items: [...items, text].filter(Boolean).slice(-pool.length), last: text, at: now() };
+      };
+      const saved = await store.update(`heart:humor:${turn.chatId}`, choose).catch(() => false);
+      if (!saved) choose(null); // Без базы отвечаем, но не обещаем помнить цикл.
+    } else text = book.say(names, ctx, { avoid: String(last?.t ?? "") });
     if (!text) return null;
     const serious = names.some(name => name.startsWith("!"));
     const parting = names.includes("пока") || names.includes("спокойной ночи");
     // Настроение меняет речь: ворчливая и сонная выбирает что покороче,
     // игривая — поддразнит вдогонку, разговорчивая — спросит в ответ.
-    const way = serious ? "plain" : behaviourOf(feel.mood).kind;
+    const way = serious || joking ? "plain" : behaviourOf(feel.mood).kind;
     if (way === "short") {
       const other = book.say(names, ctx, { avoid: String(last?.t ?? "") });
       if (other && other.length < text.length) text = other;
@@ -4932,7 +4958,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
     }
     pulse.bump("phrased");
     // Серьёзная тема (название с «!») звучит как написана: без «мяу» и без шуток вдогонку.
-    const sent = await say(turn, serious ? text : voiced(turn, text));
+    const sent = await say(turn, serious || joking ? text : voiced(turn, text));
     // Хозяин сам сказал «доброе утро» или «спокойной ночи» — первой сегодня писать уже незачем.
     if (sent.ok && GREET && owner(turn.actorId) && turn.isPrivate) {
       const mark = names.includes("доброе утро") ? "mAt" : names.includes("спокойной ночи") ? "nAt" : "";
@@ -8321,6 +8347,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
       await store.sweep("heart:again:", DAY);
       await store.sweep(LOG_PREFIX, LOG_TTL_MS);
       await store.sweep("heart:said:", 7 * DAY);
+      await store.sweep("heart:humor:", 60 * DAY);
       // Вопрос об имени ждёт ответа пять минут; забытые отметки убираются.
       await store.sweep("heart:askname:", DAY);
       // «Нарисуй меня» ждёт описание две минуты; забытые отметки убираются.
@@ -9265,7 +9292,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
   // (память чата — по сообщению, следы и намеренное молчание — по человеку, столы игр —
   // по сообщению). Вторые убираются семейством; двоеточие после номера обязательно,
   // иначе чат -10 унёс бы с собой и чат -100.
-  const CHAT_KEYS = ["heart:chat:", "heart:whisper:", "heart:question:", "heart:welcome:", "heart:again:", "heart:drew:", "heart:credit:", "heart:said:", "heart:thread:", "heart:daysum:", "heart:game:", "heart:advised:", "heart:factseen:", "heart:scene:", "heart:tired:told:"];
+  const CHAT_KEYS = ["heart:chat:", "heart:whisper:", "heart:question:", "heart:welcome:", "heart:again:", "heart:drew:", "heart:credit:", "heart:said:", "heart:humor:", "heart:thread:", "heart:daysum:", "heart:game:", "heart:advised:", "heart:factseen:", "heart:scene:", "heart:tired:told:"];
   const CHAT_FAMILIES = [LOG_PREFIX, "heart:trace:", "heart:quiet:", PARTY_PREFIX, "heart:riddle:", "heart:knows:", "heart:portrait:"];
   async function forgetChat(chatId) {
     for (const prefix of CHAT_KEYS) await store.remove(`${prefix}${chatId}`).catch(() => false);
