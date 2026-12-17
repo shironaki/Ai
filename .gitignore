@@ -29,3 +29,7 @@ Unselected files/
 *.sqlite3-wal
 *.sqlite3-shm
 *.sqlite3-journal
+
+# зашифрованные копии памяти и отдельные ключи восстановления
+*.aib
+*.aikey
