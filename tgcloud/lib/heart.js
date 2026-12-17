@@ -25,7 +25,7 @@ import { createSources, detectSource, factQuery, parseTarget, knownCity } from "
 import { calculate } from "./calc.js";
 import { createGames } from "./games.js";
 import { parsePicture, moodOf, answerMoods, shelfOf, pickSticker } from "./pictures.js";
-import { createFun, parseChatSetting, parseQuiet, parseQuestion, MORE_QUESTION, TONE_LINE } from "./fun.js";
+import { createFun, parseChatSetting, parseChatInspect, parseQuiet, parseQuestion, MORE_QUESTION, TONE_LINE } from "./fun.js";
 import { createChatbook, parseScore, parseQuote } from "./chatbook.js";
 import { createSoul, parseSoul, utf8 } from "./soul.js";
 import { createKnowledge, parseStudy, textFile, DOCS_MAX, DOC_MAX_CHARS, DOC_MIN_CHARS, NOTE_TTL_MS } from "./knowledge.js";
@@ -142,10 +142,11 @@ export function rightsFrames(facts = null) {
  * С 0.21.0 сердце говорит о новой сборке само — первым же сообщением; с 0.22.0
  * — сразу после публикации, не дожидаясь, пока ей кто-нибудь напишет.
  */
-export const BUILD = "0.76.18";
+export const BUILD = "0.76.19";
 
 /** Что изменилось в этой сборке — словами для владельца, не списком коммитов. */
 export const RELEASE_NOTES = Object.freeze([
+  "0.76.19 — по словам «изучи этот чат» показываю админу доступные сведения, мои права и границы сохранённой истории, без передачи переписки модели. Права админа проверяю заново, прежнее разрешение не храню пять минут. Файл памяти ВК и файлы секретов закрыты от чтения другими пользователями системы; ссылки вместо них не принимаю. Четыре новых взгляда вправо и четыре темы знаний",
   "0.76.18 — продолжаю разговор, а не знакомлюсь заново: повторный старт при сохранённой переписке больше не запускает представление. На «Аи готова к работе» отвечаю по делу. Готовых шуток теперь сорок четыре: чередую отдельно в каждом чате и не приписываю мяуканье после концовки. Моя память учится записями, а не переобучением модели",
   "0.76.17 — выключение звука отменяет даже зависшую подготовку записи: не жду ответа телефона вечно, поздний результат не говорю и не складываю в кэш. На подготовку есть пятнадцать секунд; отказ не удерживает следующую попытку. Ещё шесть взглядов прежних поз: усталая, обиженная, с книгами в свитере, за работой в худи и с чаем в пижаме. Других голосов и новых нарядов нет",
   "0.76.16 — длинное продолжение больше не теряется из заполненной очереди: ждёт, пока договорю. Смена слов и тишина отменяют ожидание; запись, остановленную до начала, не считаю уже сказанной. Перед запуском сверяю текст файла с подписью, а не только короткий номер. С книгами и в худи появились ещё взгляды; чужих голосов и новых нарядов нет",
@@ -655,6 +656,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
 
   const fun = createFun({
     api, store, sources, policy, personal, pulse, random, now, owner, has, name: NAME,
+    inspectLog: chatId => chatlog.recent(chatId, 200), chatMemory: CHAT_MEMORY, platform: PLATFORM,
     book: PHRASES ? book : null, bond: PHRASES ? bond : null,
     voice: (turn, text) => voiced(turn, text),
     likes: (turn) => likesGifs(turn),
@@ -8863,7 +8865,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
     // Знание наизусть («знание: …») — сильнее и умений: «сколько градусов в прямом углу» — не погода,
     // «сколько до Луны» — не счёт дней.
     const byHeart = Boolean(spoken?.some(name => /^!?знание:/u.test(name)));
-    const request = !byHeart && Boolean((MANNERS && parseAccent(prompt)) || (PHRASES && parseJoke(prompt)) || (CHAT_MEMORY && parseMissed(prompt)) || (CHAT_MEMORY && inGroup && parseJudge(prompt)) || (LIKES && inGroup && parseKnow(prompt)) || (PHRASES && owner(actorId) && parsePropose(prompt)?.ask && !parsePropose(prompt).loose) || (NEWS && parseNews(prompt)?.show) || (ADVICE && wikiDayAsk(prompt) === "day") || (SEARCH && parseSearch(prompt)) || (SCENES && parseScene(prompt)?.start != null || (STICKERS && parseStickerAsk(prompt)) || parseSkillAsk(prompt, SKILLS)) || (PARTNER && parsePartner(prompt)?.lang) || (CARDS && parseCards(prompt) && !parseCards(prompt).stop) || (LIKES && parseTaste(prompt)) || matchPhrase(prompt) || parseIntent(prompt) || calculate(prompt) || detectSource(lowered) || parsePicture(lowered) || parseMedia(prompt)
+    const request = !byHeart && Boolean(parseChatInspect(prompt) || (MANNERS && parseAccent(prompt)) || (PHRASES && parseJoke(prompt)) || (CHAT_MEMORY && parseMissed(prompt)) || (CHAT_MEMORY && inGroup && parseJudge(prompt)) || (LIKES && inGroup && parseKnow(prompt)) || (PHRASES && owner(actorId) && parsePropose(prompt)?.ask && !parsePropose(prompt).loose) || (NEWS && parseNews(prompt)?.show) || (ADVICE && wikiDayAsk(prompt) === "day") || (SEARCH && parseSearch(prompt)) || (SCENES && parseScene(prompt)?.start != null || (STICKERS && parseStickerAsk(prompt)) || parseSkillAsk(prompt, SKILLS)) || (PARTNER && parsePartner(prompt)?.lang) || (CARDS && parseCards(prompt) && !parseCards(prompt).stop) || (LIKES && parseTaste(prompt)) || matchPhrase(prompt) || parseIntent(prompt) || calculate(prompt) || detectSource(lowered) || parsePicture(lowered) || parseMedia(prompt)
       || noted || parseQuote(prompt) || (parseScore(prompt) && !parseScore(prompt).soft) || parseCard(prompt) || parseDaily(prompt) || (parseHabit(prompt) && !parseHabit(prompt).soft) || parseQuiet(prompt) || parseQuestion(prompt) || parsePoll(prompt) || parseWhois(prompt) || parseChatSetting(prompt) || parseParty(prompt)
       || parsePrayer(prompt) || parseFajr(prompt) || parseFast(prompt) || parseQibla(prompt) || parseHoliday(prompt) || (FEASTS && parseFeast(prompt)) || parseRiddle(prompt) || (TRANSLATE && draw.available && parseTranslate(prompt)) || (CHAT_MEMORY && parseDaySum(prompt)) || (LIKES && parseEvening(prompt))
       || (SENSES && parseLink(prompt, { quoted: String(message.reply_to_message?.text ?? message.reply_to_message?.caption ?? ""), bare: turn.isPrivate })));
@@ -8914,7 +8916,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
       if (acted) return ruled(acted);
     }
     const viaFun = await dailyThings(turn, prompt) ?? await fun.hush(turn, prompt) ?? await fun.own(turn, prompt) ?? await fun.bonds(turn, prompt, { self })
-      ?? await fun.chatSetting(turn, prompt) ?? await fun.poll(turn, prompt)
+      ?? await fun.inspectChat(turn, prompt, { self }) ?? await fun.chatSetting(turn, prompt) ?? await fun.poll(turn, prompt)
       ?? await fun.whois(turn, prompt, { self }) ?? await party.begin(turn, prompt, { say })
       ?? await fun.question(turn, prompt, { day: dayOf(now()) });
     if (viaFun) return ruled(viaFun);

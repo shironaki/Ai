@@ -549,7 +549,7 @@ test("взгляд в сторону картинкой (0.51.0): заплатк
   const poses = ["play", "play3", "read", "read2", "tea", "tea3", "tea4", "tidy", "work", "work2", "work3"];
   // 0.76.0: взгляд есть и у всех четырёх «идёт» — она не поза, но глаза у неё те же.
   const strides = ["walk", "home-walk", "pajama-walk", "hoodie-walk"];
-  assert.deepEqual(gazing, [...poses.map(name => `home-${name}`), ...poses, ...strides, "books", "home-tea2", "hoodie-read", "hoodie-tea", "tired2", "pout2", "home-books", "hoodie-work", "pajama-tea"].sort());
+  assert.deepEqual(gazing, [...poses.map(name => `home-${name}`), ...poses, ...strides, "books", "home-tea2", "hoodie-read", "hoodie-tea", "tired2", "pout2", "home-books", "hoodie-work", "pajama-tea", "home-jealous", "home-pout2", "home-jealous3", "home-tired2"].sort());
   // «Влево» (0.52.0). Сторону художник выбирает сам: и по слову «влево», и на зеркальном образце она смотрела
   // вправо. Помогла цель на картинке — жёлтый шарик слева от головы («смотрит на шарик»): у двух поз стоя вышло, у
   // трёх сидя она и с шариком посмотрела вправо. Поэтому «влево» — только у этих четырёх картинок.

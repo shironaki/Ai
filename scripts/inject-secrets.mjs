@@ -16,7 +16,7 @@
  *   AI_EXTRA_KEYS={"gigachat":"…"}     одной строкой JSON, как в GitHub-секрете;
  *   KEY_GIGACHAT=…                      отдельной строкой: имя после KEY_ — id.
  */
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, openSync, fstatSync, fchmodSync, writeSync, ftruncateSync, closeSync, constants } from "node:fs";
 
 const args = process.argv.slice(2);
 const file = args.find(item => item.startsWith("--file="))?.slice(7) ?? "tgcloud/lib/secrets.js";
@@ -86,7 +86,18 @@ if (extra.door && !/^-100\d{5,15}:[\x21-\x7e]{32,}$/u.test(extra.door)) {
   delete extra.door;
 }
 
-let text = readFileSync(file, "utf8");
+let fd;
+try {
+  fd = openSync(file, constants.O_RDWR | constants.O_NOFOLLOW);
+  const stat = fstatSync(fd);
+  if (!stat.isFile() || stat.nlink !== 1) throw new Error("not a regular private file");
+  fchmodSync(fd, 0o600);
+} catch {
+  if (fd != null) closeSync(fd);
+  fail("Secret slot file is unsafe or inaccessible: links are forbidden.");
+  process.exit(1);
+}
+let text = readFileSync(fd, "utf8");
 // Ключ перехода (0.75.0): строка 32+ знака, общая с файлом телефона. Без неё паспорт не собрать, и это честно
 // сказано человеку — поэтому здесь только предупреждение, а не отказ публикации.
 let handoffKey = String(process.env.HANDOFF_KEY ?? "").trim();
@@ -122,5 +133,8 @@ for (const [pattern, line] of slots) {
   // Функция вместо строки: ключ, в котором случилось «$&», останется собой.
   text = text.replace(pattern, () => line);
 }
-writeFileSync(file, text);
+const bytes = Buffer.from(text);
+for (let offset = 0; offset < bytes.length;) offset += writeSync(fd, bytes, offset, bytes.length - offset, offset);
+ftruncateSync(fd, bytes.length);
+closeSync(fd);
 console.log(`Secret slots filled: provider key ${key ? "yes" : "no"}, owner ${owner ? "yes" : "no"}, spare providers ${Object.keys(extra).length}.`);

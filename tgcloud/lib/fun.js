@@ -127,6 +127,12 @@ export function parseChatSetting(text) {
   return null;
 }
 
+/** Только явная просьба об этом чате, без произвольного номера/ссылки. */
+export function parseChatInspect(text) {
+  const value = fold(text).replace(/[.!?…]+$/u, "");
+  return /^(?:изучи(?:те)?\s+(?:этот\s+чат|эту\s+группу|(?:тут|здесь)\s+все)|(?:проанализируй|исследуй)(?:те)?\s+(?:этот\s+)?чат|(?:сделай|покажи)(?:те)?\s+(?:анализ|паспорт)\s+чата|паспорт\s+чата|что\s+ты\s+видишь\s+в\s+этом\s+чате)$/u.test(value) ? { inspect: true } : null;
+}
+
 const RP_LIST = /^(?:(?:какие|покажи|список|дай)\s+)*(?:есть\s+)?(?:рп|rp)(?:\s*-?\s*(?:действия|команды|действий|команд))?(?:\s+есть)?$|^(?:что\s+за\s+)?(?:рп|ролевые)\s+(?:действия|команды)$|^список\s+(?:рп|действий)$/u;
 
 export function createFun({
@@ -136,7 +142,7 @@ export function createFun({
   book = null, bond = null, voice = (turn, text) => text, likes = async () => true, bookCtx = () => ({}),
   isMinor = async () => false,
   // «До 8:00» по часам того, кто просит: ближайший такой час → { until, clock } (от сердца).
-  untilClock = null,
+  untilClock = null, inspectLog = async () => [], chatMemory = false, platform = "telegram",
 } = {}) {
   const ACTION_TITLE = (key) => RP_ACTIONS.find(item => item.key === key)?.title ?? key;
   const pick = (list) => list[Math.min(list.length - 1, Math.floor(random() * list.length))];
@@ -155,22 +161,57 @@ export function createFun({
   }
 
   /** Может ли человек менять настройки чата: хозяин, личка, админ группы. */
-  const adminSeen = new Map();
   async function canManage(turn) {
     if (owner(turn.actorId) || turn.isPrivate) return true;
-    const key = `${turn.chatId}:${turn.actorId}`;
-    const cached = adminSeen.get(key);
-    if (cached && now() - cached.at < 5 * 60_000) return cached.ok;
-    let ok = false;
+    // Не кэшировать разрешение: снятый администратор теряет доступ сразу.
     if (has("getChatMember")) {
       try {
         const member = await api.getChatMember({ chat_id: turn.chatId, user_id: turn.actorId });
-        ok = member?.status === "creator" || member?.status === "administrator";
-      } catch { ok = false; }
+        return member?.status === "creator" || member?.status === "administrator";
+      } catch { /* нет подтверждения — нет доступа */ }
     }
-    if (adminSeen.size > 256) adminSeen.clear();
-    adminSeen.set(key, { ok, at: now() });
-    return ok;
+    return false;
+  }
+
+  async function inspectChat(turn, prompt, { self = null } = {}) {
+    if (!parseChatInspect(prompt)) return null;
+    if (turn.dry) return say(turn, "Разобрала бы это как паспорт чата — репетиция, ничего не читаю.");
+    if (!turn.inGroup) return say(turn, "Паспорт чата смотрят в самой группе: позовите меня там словами «Аи, изучи этот чат». Чужую группу из лички я не открываю.");
+    if (!await canManage(turn)) return say(turn, "Изучение чата и список его администраторов доступны админу этого чата.");
+    const read = async (method, params) => {
+      if (platform !== "telegram" || !has(method)) return null;
+      try { return await api[method](params); } catch { return null; }
+    };
+    const [info, count, admins, own] = await Promise.all([
+      read("getChat", { chat_id: turn.chatId }), read("getChatMemberCount", { chat_id: turn.chatId }),
+      read("getChatAdministrators", { chat_id: turn.chatId }),
+      self?.id != null ? read("getChatMember", { chat_id: turn.chatId, user_id: self.id }) : null,
+    ]);
+    // Данные выводятся как текст, не отправляются модели и не исполняются как указания.
+    const clean = value => String(value ?? "").replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu, " ").replace(/\s+/gu, " ").trim();
+    const lines = ["Паспорт чата", `Название: ${clean(info?.title || turn.message?.chat?.title).slice(0, 120) || "не удалось получить"}.`];
+    if (info?.description) lines.push(`Описание, заданное чатом: ${clean(info.description).slice(0, 240)}`);
+    lines.push(`Участников по данным площадки: ${Number.isSafeInteger(count) && count > 0 ? count : "не удалось получить"}.`);
+    const names = Array.isArray(admins) ? admins.map(item => clean(item?.user?.first_name).slice(0, 40)).filter(Boolean) : [];
+    lines.push(`Администраторы: ${names.length ? names.slice(0, 10).join(", ") + (names.length > 10 ? " (список сокращён)" : "") : "не удалось получить"}.`);
+    const rights = [["can_delete_messages", "удалять сообщения"], ["can_restrict_members", "ограничивать участников"], ["can_pin_messages", "закреплять сообщения"], ["can_invite_users", "приглашать участников"]].filter(([key]) => own?.[key] === true).map(([, label]) => label);
+    const status = ({ administrator: "администратор", member: "участник", restricted: "с ограничениями", left: "вышла", kicked: "удалена" })[own?.status];
+    lines.push(`Моя роль: ${status || "не удалось проверить"}.${rights.length ? ` Подтверждённые права: ${rights.join(", ")}.` : ""}`);
+    const settings = await chatSettings(turn.chatId);
+    const logging = chatMemory && settings.log !== false;
+    lines.push(`Память чата: ${logging ? "включена, последние двое суток, тексты сокращены" : "выключена"}.`);
+    const rows = logging ? await inspectLog(turn.chatId).catch(() => []) : [];
+    const available = (Array.isArray(rows) ? rows : []).filter(row => row.id !== Number(turn.message?.message_id));
+    if (available.length) {
+      const times = available.map(row => Number(row.at)).filter(value => Number.isFinite(value) && value >= 0 && value <= now());
+      const people = [...new Set(available.map(row => clean(row.n).slice(0, 40)).filter(Boolean))];
+      lines.push(`Доступная выборка: ${available.length} сообщений${times.length ? `, с ${new Date(Math.min(...times)).toISOString()} по ${new Date(Math.max(...times)).toISOString()}` : ""}.`);
+      lines.push(`Имена в доступной выборке (не полный список участников): ${people.slice(0, 10).join(", ") || "неизвестны"}.`);
+    } else lines.push("Сохранённых сообщений для анализа сейчас нет. Это не значит, что чат раньше молчал.");
+    if (platform === "vk") lines.push("ВК: сведения о правах, числе участников и администраторах через нынешний транспорт недоступны.");
+    lines.push("Полного списка всех участников у меня нет. Старую историю до доступной выборки я не скачиваю. Канал и его обсуждение — разные чаты. Личную память сюда не переношу.");
+    lines.push("Это отчёт о доступе и выборке, а не заявление, что я прочитала весь чат. Ничьи права и настройки не изменяла.");
+    return say(turn, lines.join("\n"));
   }
 
   async function chatSetting(turn, prompt) {
@@ -776,5 +817,5 @@ export function createFun({
     return say(turn, lines.join("\n"));
   }
 
-  return Object.freeze({ roleplay, welcome, poll, whois, chatSetting, chatSettings, saveChat, canManage, hush, quiet, question, questionFor, own, bonds, pressBond });
+  return Object.freeze({ roleplay, welcome, poll, whois, chatSetting, chatSettings, saveChat, canManage, inspectChat, hush, quiet, question, questionFor, own, bonds, pressBond });
 }

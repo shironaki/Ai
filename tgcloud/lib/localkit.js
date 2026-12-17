@@ -38,7 +38,32 @@ export async function openLocalDb(file = ":memory:") {
   } catch {
     throw new Error("localkit: в этом Node нет node:sqlite — нужен Node 22 или новее");
   }
+  let protect = () => {};
+  if (file !== ":memory:") {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const uid = process.getuid?.();
+    const parent = fs.statSync(path.dirname(path.resolve(file)));
+    if (uid == null || parent.uid !== uid || (parent.mode & 0o022)) throw new Error("localkit: небезопасная папка памяти — нужна своя папка без права записи для посторонних");
+    const lockFile = (name, create = false) => {
+      let fd;
+      try {
+        fd = fs.openSync(name, fs.constants.O_RDWR | fs.constants.O_NOFOLLOW | (create ? fs.constants.O_CREAT : 0), 0o600);
+        const stat = fs.fstatSync(fd);
+        if (!stat.isFile() || stat.nlink !== 1 || stat.uid !== uid) throw new Error("not a private regular file");
+        fs.fchmodSync(fd, 0o600);
+      } catch (error) {
+        if (!create && error.code === "ENOENT") return;
+        throw new Error("localkit: файл памяти или журнал небезопасен — ссылки и чужие файлы запрещены");
+      } finally { if (fd != null) fs.closeSync(fd); }
+    };
+    // До SQLite: не позволяем ему открыть подставленный WAL/SHM/journal.
+    protect = () => { for (const suffix of ["-wal", "-shm", "-journal"]) lockFile(`${file}${suffix}`); };
+    protect();
+    lockFile(file, true);
+  }
   const raw = new DatabaseSync(file);
+  try {
   // Та же таблица, что у платформы: иначе резервная копия и смена дома не сойдутся.
   raw.exec("PRAGMA journal_mode = WAL");
   raw.exec(`CREATE TABLE IF NOT EXISTS kv_state (
@@ -47,12 +72,14 @@ export async function openLocalDb(file = ":memory:") {
     updated_at INTEGER NOT NULL
   )`);
   raw.exec("CREATE INDEX IF NOT EXISTS idx_kv_updated ON kv_state(updated_at)");
+  protect();
+  } catch (error) { raw.close(); throw error; }
   /** Параметры платформы приходят объектом с двоеточиями — SQLite в Node ждёт обычные имена. */
   const bind = (params = {}) => Object.fromEntries(Object.entries(params).map(([name, value]) => [String(name).replace(/^:/u, ""), value]));
   return {
     async get(sql, params) { return raw.prepare(sql).get(bind(params)) ?? null; },
     async all(sql, params) { return raw.prepare(sql).all(bind(params)); },
-    async run(sql, params) { raw.prepare(sql).run(bind(params)); return { rows: 1 }; },
+    async run(sql, params) { const result = raw.prepare(sql).run(bind(params)); return { rowsAffected: Number(result.changes), lastInsertRowid: Number(result.lastInsertRowid) }; },
     close() { try { raw.close(); } catch { /* уже закрыта */ } },
     file,
   };
