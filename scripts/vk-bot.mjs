@@ -129,6 +129,13 @@ const heart = createHeart({
   config: PHONE_CONFIG,
 });
 console.log(`ВК: бот слушает сообщество ${groupId}; память — ${file}. Ctrl+C — остановить.`);
+// Optional encrypted backups are isolated from Long Poll and get no API/model credentials.
+// The worker shares this process group; normal build-exit also sends it TERM.
+if (mode === "loop") {
+  const { launchBackupWorker } = await import("./memory-backup.mjs");
+  launchBackupWorker({ database: file });
+}
+
 
 // ── очередь Long Poll ────────────────────────────────────────────────────────
 let longPoll = null;

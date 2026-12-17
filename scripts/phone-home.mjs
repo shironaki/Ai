@@ -13,7 +13,7 @@ function safeHome(home) {
 }
 /** SQLite holds an OS file lock for the lifetime of this connection; a killed process releases it automatically. */
 export async function takeServiceLock(home, name) {
-  if (!["all", "vk"].includes(name)) throw Error("Неизвестный замок.");
+  if (!["all", "vk", "backup"].includes(name)) throw Error("Неизвестный замок.");
   safeHome(home); let db;
   const file = join(home, `launcher-${name}.db`);
   // No WAL, schema or user data: only an OS-managed exclusive SQLite lock.
