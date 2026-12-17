@@ -93,7 +93,7 @@ test("0.72.17, скрипты ВК берут настройки из файла
   assert.match(bot, /heart\.onMessage\(heard\.message, \{ env: \{ AI_PROVIDER_KEY:/u, "ключ модели передаётся ходу");
   assert.match(bot, /ключ модели — \$\{model \? "есть"/u, "проверка говорит, будет ли ключ модели");
   const phone = readFileSync(new URL("../scripts/phone.sh", import.meta.url), "utf8");
-  assert.match(phone, /\n {4}vk\)/u, "phone.sh знает режим vk");
+  assert.match(phone, /\n {4}vk\|vk-worker\)/u, "phone.sh знает режим vk");
   assert.match(phone, /run_vk --check/u);
   assert.match(phone, /node "\$REPO\/scripts\/vk-bot\.mjs" "\$@"/u);
 });

@@ -7,6 +7,7 @@
 #   • будит сердце, чтобы напоминания и сводка приходили без сообщений.
 #
 #   bash scripts/phone.sh           работать: вечный цикл (остановить — Ctrl+C)
+#   bash scripts/phone.sh all       Telegram + ВК вместе (Ctrl+C останавливает оба)
 #   bash scripts/phone.sh check     проверить настройку; ничего не публикует.
 #                                   Нет файла ключей — кладёт пустой
 #   bash scripts/phone.sh deploy    опубликовать сейчас то, что лежит в ветке
@@ -71,6 +72,11 @@ main() {
 
   local HOME_DIR="${HEART_HOME:-$HOME/.heart}"
   local ENV_FILE="${HEART_ENV:-$HOME/.heart.env}"
+  # Supervise before loading file settings: a restarted child must not inherit stale file exports.
+  if [ "$MODE" = all ] || { [ "$MODE" = vk ] && [ "$VK_ARG" != check ] && [ "$VK_ARG" != проверка ]; }; then
+    export HEART_HOME="$HOME_DIR"
+    exec node "$REPO/scripts/phone-home.mjs" "$MODE"
+  fi
   mkdir -p "$HOME_DIR" || { echo "Не могу создать $HOME_DIR" >&2; return 1; }
   local LOG="$HOME_DIR/phone.log" DEPLOY_LOG="$HOME_DIR/deploy.log" TEST_LOG="$HOME_DIR/tests.log"
   local CLI_VERSION="0.2.0"
@@ -1585,18 +1591,18 @@ EOF
           echo "Пришлите эти строки в чат разработки." ;;
       esac
       return 0 ;;
-    vk)
+    vk|vk-worker)
       # Бот ВКонтакте целиком с телефона (0.72.17): ключи уже прочитаны из файла (`load_env`), запуск — одной строкой.
       # `bash scripts/phone.sh vk` — проверить и слушать; `bash scripts/phone.sh vk check` — только проверить.
-      command -v termux-wake-lock > /dev/null 2>&1 && termux-wake-lock
-      sync || true
+      [ "${HEART_SUPERVISED:-0}" != 1 ] && command -v termux-wake-lock > /dev/null 2>&1 && termux-wake-lock
+      if [ "${HEART_VK_SHARED_SYNC:-0}" != 1 ]; then sync || true; fi
       if [ "${VK_ARG:-}" = "check" ] || [ "${VK_ARG:-}" = "проверка" ]; then
         run_vk --check
         local checked=$?
-        command -v termux-wake-unlock > /dev/null 2>&1 && termux-wake-unlock
+        [ "${HEART_SUPERVISED:-0}" != 1 ] && command -v termux-wake-unlock > /dev/null 2>&1 && termux-wake-unlock
         return "$checked"
       fi
-      # Слушающий цикл живёт, пока его не остановят (Ctrl+C): дом и бот ВК — два разных процесса.
+      # В общем режиме Git обновляет только Telegram-дом; ВК сохраняет followBuild и код 75.
       # 0.73.0 (сообщение 91: «автообновление на ВК не работает, приходится перезапускать»). Бот ВК — отдельный
       # процесс из той же папки: `node` держит модули в памяти, и переход дома на новый коммит его не менял до
       # перезапуска руками. Теперь бот сам говорит, что пришло новое (код 75, `followBuild` в `scripts/vk-bot.mjs`),
@@ -1606,17 +1612,17 @@ EOF
         while :; do
           run_vk
           local vk_code=$?
-          [ "$vk_code" = 75 ] || { command -v termux-wake-unlock > /dev/null 2>&1 && termux-wake-unlock; return "$vk_code"; }
+          [ "$vk_code" = 75 ] || { [ "${HEART_SUPERVISED:-0}" != 1 ] && command -v termux-wake-unlock > /dev/null 2>&1 && termux-wake-unlock; return "$vk_code"; }
           vk_round=$((vk_round + 1))
           log "Бот ВК перезапускается на новом коммите (круг $vk_round)."
         done
       fi
       run_vk
       local vk_code=$?
-      command -v termux-wake-unlock > /dev/null 2>&1 && termux-wake-unlock
+      [ "${HEART_SUPERVISED:-0}" != 1 ] && command -v termux-wake-unlock > /dev/null 2>&1 && termux-wake-unlock
       return "$vk_code" ;;
     run) ;;
-    *) echo "Не знаю режима «$MODE». Есть: run, check, deploy, tick, once, events, door, vk." >&2; return 1 ;;
+    *) echo "Не знаю режима «$MODE». Есть: all, run, check, deploy, tick, once, events, door, vk." >&2; return 1 ;;
   esac
 
   if [ -z "$TOKEN" ] && [ "$CHANNEL_ALARM" = 0 ]; then
@@ -1632,7 +1638,7 @@ EOF
   fi
   enter || return 1
   # Телефон не должен усыплять Termux, пока дом работает.
-  command -v termux-wake-lock > /dev/null 2>&1 && termux-wake-lock
+  [ "${HEART_SUPERVISED:-0}" != 1 ] && command -v termux-wake-lock > /dev/null 2>&1 && termux-wake-lock
   # Запуск руками — это «попробуй ещё раз»: прошлые неудачи не в счёт.
   rm -f "$FAILED"
   log "Дом запущен: ветка «$BRANCH», сборка в папке $(build_of). Остановить — Ctrl+C."
@@ -1646,9 +1652,9 @@ EOF
   local last_sync=0 now
   while true; do
     now="$(date +%s)"
-    if [ -n "$TOKEN" ] && [ $((now - last_sync)) -ge "$SYNC_EVERY" ]; then
+    if { [ -n "$TOKEN" ] || [ "${HEART_SUPERVISED:-0}" = 1 ]; } && [ $((now - last_sync)) -ge "$SYNC_EVERY" ]; then
       last_sync="$now"
-      sync && publish_if_needed
+      if sync && [ -n "$TOKEN" ]; then publish_if_needed; fi
     fi
     alarm
     # Спать до следующей границы периода: удары приходятся на начало минуты.
