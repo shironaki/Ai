@@ -54,7 +54,7 @@ test("0.76.13: шесть улыбок и четыре взгляда сущес
   const art = await artCoverage();
   assert.equal(art.total, 70);
   assert.equal(art.smile, 51);
-  assert.equal(art.gaze, 39);
+  assert.equal(art.gaze, 40);
   assert.equal(art.both, 18);
   assert.equal(art.turns, 24);
   for (const name of ["tired2", "home-tired2", "pajama-tired2", "hoodie-tea", "hoodie-read", "hoodie-work"]) assert.ok(!art.missingSmile.includes(name));
@@ -75,8 +75,8 @@ test("0.76.14: все моргающие позы улыбаются; каждо
   const art = await artCoverage();
   assert.deepEqual(art.missingSmile, []);
   assert.equal(art.smile, art.blink);
-  assert.equal(art.missingDirections.length, 45);
-  assert.equal(new Set(art.missingDirections.map(item => `${item.name}/${item.direction}`)).size, 45);
+  assert.equal(art.missingDirections.length, 44);
+  assert.equal(new Set(art.missingDirections.map(item => `${item.name}/${item.direction}`)).size, 44);
   assert.equal(art.missingTurns.length, 42);
   assert.ok(!art.missingTurns.some(name => name.endsWith("walk")));
   assert.ok(art.missingDirections.some(item => item.name === "home-tea4" && item.direction === "lookl"));
@@ -126,4 +126,11 @@ test("0.76.20: три левых взгляда приняты, семь неу�
   const art = await artCoverage();
   for (const name of ["home-pout2", "home-jealous3", "hoodie-read"]) assert.ok(!art.missingDirections.some(item => item.name === name), name);
   for (const [name, direction] of [["home-jealous", "lookl"], ["home-tired2", "lookl"], ["tired2", "lookl"], ["books", "lookr"], ["pajama-tea", "lookl"], ["home-feed", "lookl"], ["home-feed", "lookr"]]) assert.ok(art.missingDirections.some(item => item.name === name && item.direction === direction), `${name}/${direction}`);
+});
+
+
+test("0.76.21: левый взгляд кормящей в худи принят, девять деталей не засчитаны", async () => {
+  const art = await artCoverage();
+  assert.ok(!art.missingDirections.some(item => item.name === "hoodie-feed" && item.direction === "lookl"));
+  for (const [name, direction] of [["hoodie-feed", "lookr"], ["home-jealous", "lookl"], ["home-tired2", "lookl"], ["tired2", "lookl"], ["books", "lookr"], ["pajama-tea", "lookl"], ["home-books", "lookr"], ["home-feed", "lookl"], ["home-feed", "lookr"]]) assert.ok(art.missingDirections.some(item => item.name === name && item.direction === direction), `${name}/${direction}`);
 });
