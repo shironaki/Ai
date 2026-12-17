@@ -78,13 +78,28 @@ test("ссылки на ключ, архив, базу и место восст�
   assert.equal(existsSync(p("untouched")), false);
 }));
 
-test("ключ с широкими правами/жёсткой ссылкой или неверной длиной не используется", () => setup(async p => {
+test("ключ с широкими правами не используется", () => setup(async p => {
   await prepare(p); chmodSync(p("key"), 0o644);
   await assert.rejects(api.verifyBackup({ input: p("copy.aib"), keyFile: p("key") }));
-  chmodSync(p("key"), 0o600); linkSync(p("key"), p("hard"));
-  await assert.rejects(api.verifyBackup({ input: p("copy.aib"), keyFile: p("key") }));
-  writeFileSync(p("short"), "bad", { mode: 0o600 });
+}));
+
+test("ключ неверной длины не используется", () => setup(async p => {
+  await prepare(p); writeFileSync(p("short"), "bad", { mode: 0o600 });
   await assert.rejects(api.verifyBackup({ input: p("copy.aib"), keyFile: p("short") }));
+}));
+
+test("ключ с жёсткой ссылкой не используется", t => setup(async p => {
+  await prepare(p);
+  try { linkSync(p("key"), p("hard")); }
+  catch (error) {
+    // Android/SELinux может запретить саму фикстуру даже в своей закрытой папке.
+    // Пропускается только этот сценарий, не проверки прав/длины или работа копий.
+    if (!["EACCES", "EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS"].includes(error.code)) throw error;
+    t.skip(`ОС запрещает создание жёстких ссылок (${error.code}); проверка nlink остаётся в рабочем коде`);
+    return;
+  }
+  assert.equal(statSync(p("key")).nlink, 2);
+  await assert.rejects(api.verifyBackup({ input: p("copy.aib"), keyFile: p("key") }));
 }));
 
 test("несуществующая исходная база не создаётся при копировании", () => setup(async p => {
@@ -146,3 +161,17 @@ test("слишком большой архив отвергается до ра�
   await assert.rejects(api.restoreLocal({ input: p("rows.aib"), output: p("new.db"), keyFile: p("key") }));
   assert.equal(existsSync(p("new.db")), false);
 }));
+
+test("Android: запрет создания hardlink не отменяет проверки прав и длины ключа", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const { fileURLToPath } = await import("node:url");
+  const env = { ...process.env }; delete env.NODE_TEST_CONTEXT;
+  for (const code of ["EACCES", "EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS", "EIO"]) {
+    const preload = `import fs from 'node:fs';import{syncBuiltinESMExports}from'node:module';fs.linkSync=()=>{throw Object.assign(new Error('simulated OS hardlink restriction'),{code:${JSON.stringify(code)}})};syncBuiltinESMExports();`;
+    const result = spawnSync(process.execPath, ["--import", `data:text/javascript,${encodeURIComponent(preload)}`, "--test", "--test-reporter=tap", "--test-name-pattern=^ключ (с широкими правами|с жёсткой ссылкой|неверной длины)", fileURLToPath(import.meta.url)], { encoding: "utf8", timeout: 30000, env });
+    const output = result.stdout + result.stderr;
+    assert.equal(result.status, code === "EIO" ? 1 : 0, `${code}: ${output}`);
+    assert.match(output, /# pass 2\b/u, code);
+    assert.match(output, code === "EIO" ? /# fail 1\b/u : /# skipped 1\b/u, code);
+  }
+});
