@@ -7,6 +7,7 @@
 #   • будит сердце, чтобы напоминания и сводка приходили без сообщений.
 #
 #   bash scripts/phone.sh           работать: вечный цикл (остановить — Ctrl+C)
+#   bash scripts/phone.sh all       Telegram + ВК вместе (Ctrl+C останавливает оба)
 #   bash scripts/phone.sh check     проверить настройку; ничего не публикует.
 #                                   Нет файла ключей — кладёт пустой
 #   bash scripts/phone.sh deploy    опубликовать сейчас то, что лежит в ветке
@@ -71,6 +72,11 @@ main() {
 
   local HOME_DIR="${HEART_HOME:-$HOME/.heart}"
   local ENV_FILE="${HEART_ENV:-$HOME/.heart.env}"
+  # Supervise before loading file settings: a restarted child must not inherit stale file exports.
+  if [ "$MODE" = all ] || { [ "$MODE" = vk ] && [ "$VK_ARG" != check ] && [ "$VK_ARG" != проверка ]; }; then
+    export HEART_HOME="$HOME_DIR"
+    exec node "$REPO/scripts/phone-home.mjs" "$MODE"
+  fi
   mkdir -p "$HOME_DIR" || { echo "Не могу создать $HOME_DIR" >&2; return 1; }
   local LOG="$HOME_DIR/phone.log" DEPLOY_LOG="$HOME_DIR/deploy.log" TEST_LOG="$HOME_DIR/tests.log"
   local CLI_VERSION="0.2.0"
@@ -92,7 +98,7 @@ main() {
   # Имя — заглавные латинские буквы, цифры и «_»: всё остальное — не настройка,
   # а, скорее всего, ключ, вставленный отдельной строкой. Такие строки не
   # читаются, а их номера запоминаются для проверки (сам текст — никогда).
-  local UNREAD=""
+  local UNREAD="" FILE_ENV_NAMES=""
   load_env() {
     local file="$1" line key value n=0
     [ -f "$file" ] || return 1
@@ -111,6 +117,7 @@ main() {
         \'*\') value="${value#\'}"; value="${value%\'}" ;;
         \"*\") value="${value#\"}"; value="${value%\"}" ;;
       esac
+      FILE_ENV_NAMES="$FILE_ENV_NAMES $key"
       export "$key=$value"
     done < "$file"
     return 0
@@ -120,6 +127,19 @@ main() {
   UNREAD=""
   local HAVE_ENV=0
   load_env "$ENV_FILE" && HAVE_ENV=1
+
+  # Дочерний ВК получает свежую копию файла, а не экспорт прошлого запуска.
+  # Подоболочка не меняет настройки работающего публикатора; удалённые строки
+  # не остаются в окружении ребёнка. Значения ключей никогда не выводятся.
+  run_vk() (
+    local name
+    for name in $FILE_ENV_NAMES; do unset "$name"; done
+    FILE_ENV_NAMES=""
+    load_env "$HOME/.heart-alarm.env" || true
+    load_env "$ENV_FILE" || true
+    export HEART_ENV="$ENV_FILE" HEART_SETTINGS_RELOADED=1
+    node "$REPO/scripts/vk-bot.mjs" "$@"
+  )
 
   # За какой веткой следить. Строка HEART_BRANCH — главное слово. Нет её —
   # ветка, с которой склонирована папка, а не main: в main этого скрипта может
@@ -359,7 +379,11 @@ main() {
     git -C "$REPO" archive "$1" tgcloud scripts package.json $extra 2>/dev/null | tar -x -C "$STAGE" 2>/dev/null || return 1
     [ -f "$STAGE/tgcloud/handlers/message.js" ] && [ -f "$STAGE/tgcloud/lib/secrets.js" ] || { echo "в коммите нет tgcloud/handlers/message.js или tgcloud/lib/secrets.js"; return 1; }
     mkdir -p "$STAGE/.tgcloud" || return 1
-    if ! slim "$STAGE"; then SLIM_SAYS=""; echo "Комментарии убрать не вышло: код уйдёт как есть."; fi
+    if ! slim "$STAGE"; then
+      SLIM_SAYS=""
+      echo "Облегчение кода не прошло проверку — необлегчённый код не отправляю."
+      return 1
+    fi
     cp "$STAGE/tgcloud/lib/secrets.js" "$STAGE/.secrets.clean"
   }
   # Опубликованное становится слепком: удар через платформу и контрольная
@@ -793,7 +817,7 @@ main() {
           reasons="$(why_tests)"
           [ -n "$reasons" ] || reasons="$(grep -v '^[[:space:]]*$' "$TEST_LOG" 2>/dev/null | tail -n 5)"
           printf '%s\n' "$reasons" | while IFS= read -r line; do log "   $line"; done
-          log "   Если дело в самом телефоне, а не в коде: строка HEART_TESTS=off в $ENV_FILE."
+          log "   Не отключайте тесты: передайте названия упавших проверок и строки причины выше, без настроек и ключей."
           return 1
         fi
         printf '%s\n' "$head" > "$TESTED"
@@ -807,7 +831,7 @@ main() {
     fi
     WORK="$STAGE"
     if [ -n "$SLIM_SAYS" ]; then log "Код для облака: $(kb "$(slim_number body)") одним запросом (с комментариями было бы $(kb "$(slim_number bodyBefore)"))."
-    elif [ -f "$STAGE/scripts/slim.mjs" ]; then log "Комментарии из кода убрать не вышло — отправляю как есть. Подробности: $DEPLOY_LOG"; fi
+    fi
     # Страница комнаты уходит тоже без комментариев (0.51.0): scripts/slim.mjs облегчает её в той же копии.
     # Не вышло — она уйдёт как лежит: бота это не держит.
     if [ -n "$(slim_number page)" ] && [ "$(slim_number page)" != "$(slim_number pageBefore)" ]; then log "Страница комнаты: $(kb "$(slim_number page)") без картинок (с комментариями было бы $(kb "$(slim_number pageBefore)"))."; fi
@@ -1142,6 +1166,29 @@ HEART_BRANCH=$BRANCH
 # VK_TOKEN=
 # VK_GROUP=
 # VK_OWNER=
+# Короткое имя сообщества (можно вписать адрес целиком — имя возьмётся из него):
+#    VK_SCREEN=angelfredoom   ←  https://vk.com/angelfredoom
+# 0.75.2: владелец назвал свой адрес, он и стоит ниже.
+# По нему она даёт ссылку «напиши мне в ВК» на вопрос «где ты ещё есть» (0.75.1).
+# Без строки она честно скажет, что адреса ей не назвали.
+VK_SCREEN=angelfredoom
+# Переход ВК↔Telegram (docs/PHONE.md): ключ, которым шифруется паспорт с тем, что
+# Аи о вас знает. Один и тот же на обоих входах, 32 знака и больше. Без него
+# переход закрыт — «дай паспорт» так и скажет. Придумайте строку сами, например
+# из четырёх случайных слов через дефис, и впишите её здесь и в секрет
+# платформы (HANDOFF_KEY), если сердце живёт в облаке Telegram.
+# HANDOFF_KEY=
+# Необязательные строки бота ВК — обе включают себя сами, а ноль их выключает.
+# Здесь они уже вписаны как «включено»: строка есть — видно, что ей можно управлять.
+#   VK_TICK=1        бить по часам: напоминания, отложенные ответы и утренняя
+#                    сводка приходят в ВК сами (0 — только после вашего сообщения)
+#   VK_TICK_EVERY=60 как часто бьют часы, секунд (по умолчанию 60)
+#   VK_SYNC=1        брать новую сборку самому (0 — после публикации нужен перезапуск)
+#   VK_SYNC_EVERY=60 как часто сверять коммит и сборку, секунд (по умолчанию 60)
+VK_TICK=1
+VK_TICK_EVERY=60
+VK_SYNC=1
+VK_SYNC_EVERY=60
 EOF
     ) 2>/dev/null
   }
@@ -1257,7 +1304,7 @@ EOF
       else
         echo "✗ тесты на этом устройстве не проходят (журнал: $TEST_LOG):"; bad=1
         why_tests | sed 's/^/   /'
-        echo "   Если дело в устройстве, а не в коде — строка HEART_TESTS=off."
+        echo "   Не отключайте тесты: передайте названия упавших проверок и строки причины, без настроек и ключей."
       fi
     fi
     if [ "$bad" = 0 ]; then echo "Готово к работе: bash scripts/phone.sh"
@@ -1544,24 +1591,38 @@ EOF
           echo "Пришлите эти строки в чат разработки." ;;
       esac
       return 0 ;;
-    vk)
+    vk|vk-worker)
       # Бот ВКонтакте целиком с телефона (0.72.17): ключи уже прочитаны из файла (`load_env`), запуск — одной строкой.
       # `bash scripts/phone.sh vk` — проверить и слушать; `bash scripts/phone.sh vk check` — только проверить.
-      command -v termux-wake-lock > /dev/null 2>&1 && termux-wake-lock
-      sync || true
+      [ "${HEART_SUPERVISED:-0}" != 1 ] && command -v termux-wake-lock > /dev/null 2>&1 && termux-wake-lock
+      if [ "${HEART_VK_SHARED_SYNC:-0}" != 1 ]; then sync || true; fi
       if [ "${VK_ARG:-}" = "check" ] || [ "${VK_ARG:-}" = "проверка" ]; then
-        node "$REPO/scripts/vk-bot.mjs" --check
+        run_vk --check
         local checked=$?
-        command -v termux-wake-unlock > /dev/null 2>&1 && termux-wake-unlock
+        [ "${HEART_SUPERVISED:-0}" != 1 ] && command -v termux-wake-unlock > /dev/null 2>&1 && termux-wake-unlock
         return "$checked"
       fi
-      # Слушающий цикл живёт, пока его не остановят (Ctrl+C): дом и бот ВК — два разных процесса.
-      node "$REPO/scripts/vk-bot.mjs"
+      # В общем режиме Git обновляет только Telegram-дом; ВК сохраняет followBuild и код 75.
+      # 0.73.0 (сообщение 91: «автообновление на ВК не работает, приходится перезапускать»). Бот ВК — отдельный
+      # процесс из той же папки: `node` держит модули в памяти, и переход дома на новый коммит его не менял до
+      # перезапуска руками. Теперь бот сам говорит, что пришло новое (код 75, `followBuild` в `scripts/vk-bot.mjs`),
+      # а мы его поднимаем снова — с новыми файлами и той же памятью. Код 0 (Ctrl+C, конец работы) — выходим.
+      local vk_round=0
+      if [ "$SYNC_EVERY" -gt 0 ] && [ "${VK_SYNC:-1}" != "0" ]; then
+        while :; do
+          run_vk
+          local vk_code=$?
+          [ "$vk_code" = 75 ] || { [ "${HEART_SUPERVISED:-0}" != 1 ] && command -v termux-wake-unlock > /dev/null 2>&1 && termux-wake-unlock; return "$vk_code"; }
+          vk_round=$((vk_round + 1))
+          log "Бот ВК перезапускается на новом коммите (круг $vk_round)."
+        done
+      fi
+      run_vk
       local vk_code=$?
-      command -v termux-wake-unlock > /dev/null 2>&1 && termux-wake-unlock
+      [ "${HEART_SUPERVISED:-0}" != 1 ] && command -v termux-wake-unlock > /dev/null 2>&1 && termux-wake-unlock
       return "$vk_code" ;;
     run) ;;
-    *) echo "Не знаю режима «$MODE». Есть: run, check, deploy, tick, once, events, door, vk." >&2; return 1 ;;
+    *) echo "Не знаю режима «$MODE». Есть: all, run, check, deploy, tick, once, events, door, vk." >&2; return 1 ;;
   esac
 
   if [ -z "$TOKEN" ] && [ "$CHANNEL_ALARM" = 0 ]; then
@@ -1577,7 +1638,7 @@ EOF
   fi
   enter || return 1
   # Телефон не должен усыплять Termux, пока дом работает.
-  command -v termux-wake-lock > /dev/null 2>&1 && termux-wake-lock
+  [ "${HEART_SUPERVISED:-0}" != 1 ] && command -v termux-wake-lock > /dev/null 2>&1 && termux-wake-lock
   # Запуск руками — это «попробуй ещё раз»: прошлые неудачи не в счёт.
   rm -f "$FAILED"
   log "Дом запущен: ветка «$BRANCH», сборка в папке $(build_of). Остановить — Ctrl+C."
@@ -1591,9 +1652,9 @@ EOF
   local last_sync=0 now
   while true; do
     now="$(date +%s)"
-    if [ -n "$TOKEN" ] && [ $((now - last_sync)) -ge "$SYNC_EVERY" ]; then
+    if { [ -n "$TOKEN" ] || [ "${HEART_SUPERVISED:-0}" = 1 ]; } && [ $((now - last_sync)) -ge "$SYNC_EVERY" ]; then
       last_sync="$now"
-      sync && publish_if_needed
+      if sync && [ -n "$TOKEN" ]; then publish_if_needed; fi
     fi
     alarm
     # Спать до следующей границы периода: удары приходятся на начало минуты.

@@ -35,6 +35,17 @@ test("разбор: время утра и ночи, выключить, вкл�
   assert.deepEqual(greetSettings(null), { byFajr: true, angle: null, morning: "06:00", night: "23:00", morningOff: false, nightOff: false, m: "", n: "" });
   // Час, названный до появления фаджра, остаётся часом; «на фаджр» — возвращает расчёт.
   assert.equal(greetSettings({ morning: "07:30" }).byFajr, false);
+  // 0.76.4, найдено при проверке краёв: «12:60» и «99:99» проходили проверку формата и давали минуту вне суток —
+  // её вечер прижимался к девяти вместо половины двенадцатого, а «сон» считался в шесть вечера. Часы — до 23,
+  // минуты — до 59; всё прочее — запасной час.
+  for (const bad of ["99:99", "24:00", "12:60", "23:60", "7:30", "07:5", "-1:00", "07:30 "]) {
+    assert.equal(greetSettings({ night: bad }).night, "23:00", `night=${bad}`);
+    assert.equal(greetSettings({ morning: bad, by: "clock" }).morning, "06:00", `morning=${bad}`);
+  }
+  for (const good of ["00:00", "07:05", "12:00", "23:59"]) {
+    assert.equal(greetSettings({ night: good }).night, good, `night=${good}`);
+    assert.equal(greetSettings({ morning: good, by: "clock" }).morning, good, `morning=${good}`);
+  }
   assert.equal(greetSettings({ morning: "07:30" }).morning, "07:30");
   assert.equal(greetSettings({ morning: "07:30", by: "fajr" }).byFajr, true);
   assert.equal(greetSettings({ angle: 16 }).angle, 16);
@@ -315,12 +326,13 @@ test("в «добром утре» — строка о погоде в горо�
   assert.deepEqual(rest, ["Сегодня: от +2° до +6°, небольшой дождь, осадки — 80%."]);
   assert.equal(chats().length, 0, "модель не тратится");
 
-  // Сотый день знакомства — отдельной строкой; погоды нет — только она.
+  // Сотый день знакомства — утром, если отдельные открытки выключены.
   reset();
   moscow();
   now = at("2026-08-06T09:00:00Z");
   const long = heart({ ...ON, SOURCES: true }, { now: () => now });
   await long.onMessage(own("мой город — Москва"), KEY);
+  sdk().kv.set("heart:holidays:v1", JSON.stringify({ cards: false }));
   now = at("2026-11-14T02:54:00Z"); // ровно сто дней спустя, утро
   await long.tick({});
   assert.deepEqual(toOwner().at(-1).text.split("\n").slice(1), ["Сегодня 100-й день, как мы знакомы."]);
@@ -583,4 +595,18 @@ test("0.63.0, ложится в час своего «спокойной ноч�
   now = at("2026-11-15T19:40:00Z");
   assert.notEqual((await look()).key, "сон");
   assert.equal(chats().length, 0, "всё это — без модели");
+});
+
+test("0.76.11: годовщина один раз — открыткой после девяти или утром при выключенных открытках", async () => {
+  for (const cards of [true, false]) {
+    reset(); let now = at("2026-11-11T09:00:00Z");
+    const h = heart({ ...ON, DRAW: false, FEASTS: false }, { now: () => now });
+    await h.onMessage(own("желай доброго утра в 6"), KEY);
+    sdk().kv.set("heart:holidays:v1", JSON.stringify({ cards }));
+    const count = () => toOwner().filter(item => /Сегодня 7-й день, как мы знакомы/u.test(item.text ?? item.caption ?? "")).length;
+    now = at("2026-11-18T03:00:00Z"); await h.tick({});
+    assert.equal(count(), cards ? 0 : 1, "с открытками утро оставляет годовщину отдельному поздравлению");
+    now = at("2026-11-18T06:00:00Z"); await h.tick({});
+    now += 61_000; await h.tick({}); assert.equal(count(), 1, "за день ровно одно поздравление");
+  }
 });

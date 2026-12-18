@@ -130,10 +130,13 @@ export function createHeartStore({ db, now = () => Date.now() } = {}) {
    * затирается. У `compareSet` между чтением и записью есть щель в один запрос;
    * здесь её нет.
    *
+   * strict:true — для подтверждений: только CAS с достоверным rowsAffected,
+   * без безусловной записи после ошибок/конфликтов. Неизвестный результат —
+   * false; фактическое состояние перед повтором надо перечитать.
    * Возвращает true, если правка легла. `change` может быть вызвана несколько
    * раз — она не должна ничего делать, кроме как считать новое значение.
    */
-  async function update(key, change, { tries = 16 } = {}) {
+  async function update(key, change, { tries = 16, strict = false } = {}) {
     if (!has || typeof change !== "function") return false;
     const name = String(key);
     const read = () => db.get("SELECT value FROM kv_state WHERE key = :key", { ":key": name });
@@ -158,7 +161,7 @@ export function createHeartStore({ db, now = () => Date.now() } = {}) {
       // Значение не менялось, а условная запись всё равно не прошла: база сравнивает
       // не так, как ожидалось. Пишем по-старому — редкая гонка лучше правки, которая
       // не ложится никогда.
-      if (attempt > 0 && before === seen) return set(name, next);
+      if (!strict && attempt > 0 && before === seen) return set(name, next);
       seen = before;
       try {
         const result = before == null
@@ -173,6 +176,7 @@ export function createHeartStore({ db, now = () => Date.now() } = {}) {
         if (typeof result?.rowsAffected === "number") {
           if (result.rowsAffected > 0) return true;
         } else {
+          if (strict) return false;
           // База не сказала, сколько строк тронула: смотрим, что лежит. Две одинаковые
           // правки так не различить (обе увидят «своё») — разные не теряются и здесь.
           const row = await read();
@@ -180,10 +184,11 @@ export function createHeartStore({ db, now = () => Date.now() } = {}) {
         }
       } catch {
         // Условный запрос не выполнился вовсе — пишем по-старому.
-        return set(name, next);
+        return strict ? false : set(name, next);
       }
       cycle = Math.max(2, Date.now() - started);
     }
+    if (strict) return false;
     // Столько раз подряд опередили. Свою правку всё равно кладём — поверх того, что лежит
     // сейчас: потерять её наверняка хуже, чем, может быть, задеть соседнюю.
     try {

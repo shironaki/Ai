@@ -4,7 +4,8 @@
  * Фразы лежат в текстовом документе PHRASES.txt в корне проекта; из него
  * командой «npm run phrases» собираются data/phrases-1.js и data/phrases-2.js —
  * их и читает сердце. Модулей два, чтобы ни один не был слишком тяжёл для облака.
- * В модулях текст упакован (`pack.js`: буква — один байт), здесь он распаковывается — один раз, при загрузке.
+ * В модулях текст упакован (`pack.js`: буква — один байт, !1 — без повторяемой структуры, !2 — таблица повторов),
+ * здесь восстанавливаются прежние объекты тем — один раз, при загрузке.
  * Модель на «привет», «как дела» и «какой твой любимый цвет» не тратится:
  * реплика узнаётся целиком, ответ берётся из каталога.
  *
@@ -17,7 +18,7 @@ import { PART as FIRST } from "./data/phrases-1.js";
 import { PART as SECOND } from "./data/phrases-2.js";
 import { EXCLUSIVES, SKY_TAGS, clean } from "./catalogue.js";
 import { unpack } from "./pack.js";
-import { plainWords, squeezed } from "./slang.js";
+import { plainWords, squeezed, misheard, misheardPhrase } from "./slang.js";
 
 export { TAGS, parseCatalogue, expandTrigger } from "./catalogue.js";
 
@@ -94,6 +95,23 @@ export function createPhrasebook({ sections = SECTIONS, random = Math.random } =
     if (plain && plain !== value) {
       const found = lookup(plain);
       if (found) return found;
+    }
+    // Одна не та гласная — не беда (0.75.1, «привят» → «привет», «добрае утро» — тут работает ниже, по частям).
+    // Правило узкое, чтобы не съесть лишнее: реплика — **одно слово** от пяти знаков, и вариант должен быть в
+    // словаре целиком. «Красивый закат» темой «закат» не станет: там два слова, и догадка не начинается.
+    const whole = String(plain || value).trim();
+    if (!whole.includes(" ")) {
+      for (const candidate of misheard(whole)) {
+        const found = lookup(candidate);
+        if (found) return found;
+      }
+    } else {
+      // Короткая реплика: одна не та гласная в одном из слов — и она наша («добрае утро»).
+      // misheardPhrase отдаёт готовые строки: перебирать их по буквам нельзя — «ф» из «ифтар» станет репликой.
+      for (const candidate of misheardPhrase(whole)) {
+        const found = lookup(candidate);
+        if (found) return found;
+      }
     }
     for (const candidate of squeezed(plain || value)) {
       const again = plainWords(candidate);

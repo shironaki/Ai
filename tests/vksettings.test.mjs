@@ -81,7 +81,9 @@ test("0.72.17, скрипты ВК берут настройки из файла
   const { readFileSync } = await import("node:fs");
   for (const name of ["scripts/vk-bot.mjs", "scripts/vk.mjs"]) {
     const text = readFileSync(new URL(`../${name}`, import.meta.url), "utf8");
-    assert.match(text, /import \{ loadSettings, vkTroubleText \} from "\.\.\/tgcloud\/lib\/settings\.js";/u, name);
+    // 0.73.0: бот берёт из того же модуля ещё `filesHaveKeys` и `vkNotes` — по ним он при запуске говорит, что
+    // делает сам и что выключали (`VK_TICK=0` больше не загадка).
+    assert.match(text, /import \{[^}]*loadSettings[^}]*\} from "\.\.\/tgcloud\/lib\/settings\.js";/u, name);
     assert.match(text, /const settings = loadSettings\(\);/u, name);
     assert.match(text, /console\.error\(vkTroubleText\(\{ loaded: settings \}\)\);/u, name);
     assert.doesNotMatch(text, /нужны VK_TOKEN \(токен сообщества с правом messages\)/u, `${name}: прежний отказ без разбора`);
@@ -91,8 +93,9 @@ test("0.72.17, скрипты ВК берут настройки из файла
   assert.match(bot, /heart\.onMessage\(heard\.message, \{ env: \{ AI_PROVIDER_KEY:/u, "ключ модели передаётся ходу");
   assert.match(bot, /ключ модели — \$\{model \? "есть"/u, "проверка говорит, будет ли ключ модели");
   const phone = readFileSync(new URL("../scripts/phone.sh", import.meta.url), "utf8");
-  assert.match(phone, /\n {4}vk\)/u, "phone.sh знает режим vk");
-  assert.match(phone, /node "\$REPO\/scripts\/vk-bot\.mjs" --check/u);
+  assert.match(phone, /\n {4}vk\|vk-worker\)/u, "phone.sh знает режим vk");
+  assert.match(phone, /run_vk --check/u);
+  assert.match(phone, /node "\$REPO\/scripts\/vk-bot\.mjs" "\$@"/u);
 });
 
 test("0.72.17, ключ модели: сердце берёт его из контекста хода, а не из окружения процесса", async () => {
@@ -135,4 +138,53 @@ test("0.72.17, ключ модели: сердце берёт его из кон
     db.close();
     rmSync(folder, { recursive: true, force: true });
   }
+});
+
+test("0.73.0, «что за VK_TICK=0?»: бот ВК сам объясняет, что делает по часам и что выключали", async () => {
+  const { vkNotes, filesHaveKeys, parseSettings } = await import("../tgcloud/lib/settings.js");
+  // По умолчанию — оба включены, и это сказано словами, а не молчанием.
+  const quiet = vkNotes({ env: {} }).join("\n");
+  assert.match(quiet, /часы бьют раз в 60 с/u);
+  assert.match(quiet, /новую сборку беру сам/u);
+  // Владелец увидел где-то `VK_TICK=0` — и бот говорит, чей это ноль: из файла телефона или из запуска.
+  const fromFile = vkNotes({ env: { VK_TICK: "0" }, have: new Set(["VK_TICK"]) }).join("\n");
+  assert.match(fromFile, /часы не бьют — VK_TICK=0, и это в файле телефона/u);
+  assert.match(fromFile, /только после вашего сообщения/u);
+  const fromEnv = vkNotes({ env: { VK_TICK: "0" }, have: new Set() }).join("\n");
+  assert.match(fromEnv, /часы не бьют: /u);
+  assert.doesNotMatch(fromEnv, /в файле телефона/u);
+  // Ноль в периоде — то же выключение, и он тоже объясняется.
+  assert.match(vkNotes({ env: { VK_TICK_EVERY: "0" } }).join("\n"), /часы не бьют — VK_TICK_EVERY=0/u);
+  assert.match(vkNotes({ env: { VK_SYNC: "0" }, have: new Set(["VK_SYNC"]) }).join("\n"), /новую сборку не беру сам — VK_SYNC=0, и это в файле телефона/u);
+  // Явная единица — тоже объясняется: образец файла ключей пишет `VK_TICK=1`, и это не загадка (0.74.0).
+  const ones = vkNotes({ env: { VK_TICK: "1", VK_SYNC: "1" }, have: new Set(["VK_TICK", "VK_SYNC"]) }).join("\n");
+  assert.match(ones, /часы бьют раз в 60 с — VK_TICK=1, и это в файле телефона/u);
+  assert.match(ones, /новую сборку беру сам — VK_SYNC=1, и это в файле телефона/u);
+  // Свой период — своим числом.
+  assert.match(vkNotes({ env: { VK_TICK_EVERY: "120", VK_SYNC_EVERY: "30" } }).join("\n"), /раз в 120 с[\s\S]*раз в 30 с/u);
+  // Разбор файла — только имена, без значений: ключи не печатаются.
+  const { values } = parseSettings("VK_TICK=0\nVK_TOKEN=secret-token\n");
+  assert.deepEqual(Object.keys(values).sort(), ["VK_TICK", "VK_TOKEN"]);
+  // В самом боте пояснение зовётся до цикла и до `--check`, а не живёт в документации.
+  const bot = (await import("node:fs")).readFileSync(new URL("../scripts/vk-bot.mjs", import.meta.url), "utf8");
+  assert.match(bot, /vkNotes\(\{ env: process\.env, have: filesHaveKeys\(\) \}\)/u);
+  assert.match(bot, /for \(const note of vkNotes/u);
+});
+
+test("0.76.11: HEART_ENV и отчёт источников без значений и сетевой пробы", async () => {
+  const dir = home({ "chosen.env": "AI_PROVIDER_KEY=hidden-primary\nKEY_GIGACHAT=hidden-spare-123456789\n" });
+  try {
+    const { settingsSummary } = await import("../tgcloud/lib/settings.js");
+    const env = { HEART_ENV: join(dir, "chosen.env"), VK_TOKEN: "hidden-token" };
+    const settings = loadSettings({ env, home: dir });
+    assert.equal(env.AI_PROVIDER_KEY, "hidden-primary");
+    const report = settingsSummary({ settings, env, spare: { keys: { gigachat: "hidden-spare" }, bad: ["KEY_EXA"] } });
+    assert.match(report, /chosen\.env/u);
+    assert.match(report, /из файла: AI_PROVIDER_KEY, KEY_GIGACHAT/u);
+    assert.match(report, /окружение: VK_TOKEN/u);
+    assert.match(report, /принято.*1/u);
+    assert.match(report, /не приняты.*KEY_EXA/u);
+    assert.match(report, /не проверка доступа/u);
+    assert.doesNotMatch(report, /hidden-/u);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

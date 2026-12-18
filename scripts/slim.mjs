@@ -14,7 +14,8 @@
  * шаблона или регулярного выражения комментарием не является. Облегчённый текст
  * разбирается ещё раз и сверяется с исходным лексема за лексемой, вместе с
  * переносами строк между ними (от них зависит расстановка «;»). Не сошлось —
- * ошибка, и ни один файл не тронут. Номера строк сохраняются: на месте
+ * ошибка, и ни один файл не тронут. Для облака затем уплотняются пробелы между лексемами
+ * (slimCloud), но не внутри строк или шаблонов. Номера строк сохраняются: на месте
  * комментария остаются его переносы, так что строка в сообщении об ошибке из
  * облака — та же, что в репозитории.
  *
@@ -96,6 +97,53 @@ export function slim(source) {
 }
 
 /**
+ * Облачная копия: после комментариев уплотняются пробелы только МЕЖДУ лексемами.
+ * Строки, сырые части шаблонов (включая String.raw) и регулярные выражения неизменны.
+ * Все переносы сохраняются буквально: ASI и номера строк остаются прежними.
+ * Страница с 0.76.15 использует ту же сверку и уплотнение разделителей.
+ */
+// Если убрать разделитель, эти сочетания стали бы другим оператором или комментарием.
+const JOINED = ["++", "--", "**", "==", "!=", "<=", ">=", "<<", ">>", "&&", "||", "??", "+=", "-=", "*=", "/=", "%=", "&=", "^=", "|=", "=>", "?.", "...", "//", "/*", "<!--", "-->"];
+const wordToken = token => Boolean(token && (token.type.keyword || ["name", "num", "privateId"].includes(token.type.label)));
+
+/** Нужен ли разделитель между двумя лексемами: имена, числа, флаги regexp, операторы. */
+function needsSpace(previous, token, tail, head) {
+  if (!previous || token.type.label === "eof") return false;
+  if (wordToken(previous) && wordToken(token)) return true;
+  if (previous.type.label === "regexp" && wordToken(token)) return true;
+  if (previous.type.label === "num" && head.startsWith(".")) return true;
+  if (previous.type.label === "." && token.type.label === "num") return true;
+  const joined = tail + head;
+  return JOINED.some(operator => {
+    for (let at = Math.max(0, tail.length - operator.length + 1); at < tail.length; at += 1) {
+      if (at + operator.length > tail.length && joined.startsWith(operator, at)) return true;
+    }
+    return false;
+  });
+}
+
+export function slimCloud(source) {
+  const text = slim(source);
+  const { tokens } = read(text);
+  let out = "", at = 0, previous = null;
+  for (const token of tokens) {
+    const raw = text.slice(token.start, token.end);
+    const gap = text.slice(at, token.start);
+    // Только промежутки МЕЖДУ лексемами: внутри строк/шаблонов не трогаем ни байта.
+    // Все пять видов переносов сохраняются буквально, включая CRLF.
+    if (BREAK.test(gap)) out += gap.replace(/[^\r\n\u2028\u2029]/gu, "");
+    else if (gap && needsSpace(previous, token, out.slice(-4), raw.slice(0, 4))) out += " ";
+    out += raw;
+    at = token.end;
+    previous = token;
+  }
+  out += text.slice(at);
+  // Разделители — осторожное правило, не доказательство. Последнее слово — у разбора.
+  if (!sameProgram(text, out)) throw new Error("после уплотнения пробелов программа изменилась");
+  return out;
+}
+
+/**
  * Что уходит в облако из `lib/`: только то, что живёт там. `settings.js` читает файл с телефона — в облаке его нет,
  * платформа такой импорт не поддержит. И это не потеря: сердцу ключи ВК не нужны, их читают скрипты телефона
  * (`scripts/vk-bot.mjs`), которые берут этот модуль из репозитория. Так же устроены тесты публикации и двери: в
@@ -136,7 +184,7 @@ export function slimProject(root, { write = true } = {}) {
   for (const path of modules(root)) {
     const text = readFileSync(join(root, "tgcloud", path), "utf8");
     before[path] = text;
-    try { after[path] = KEPT.includes(path) ? text : slim(text); } catch (error) { throw new Error(`${path}: ${error.message}`); }
+    try { after[path] = KEPT.includes(path) ? text : slimCloud(text); } catch (error) { throw new Error(`${path}: ${error.message}`); }
   }
   const weigh = (map) => Object.values(map).reduce((sum, code) => sum + Buffer.byteLength(code), 0);
   // Пишется всё или ничего: сверка каждого модуля уже прошла.
@@ -166,7 +214,7 @@ export function slimPage(root, { write = true } = {}) {
   const weigh = (map) => html + Object.values(map).reduce((sum, code) => sum + Buffer.byteLength(code), 0);
   for (const name of names) before[name] = readFileSync(join(base, name), "utf8");
   for (const name of names) {
-    try { after[name] = slim(before[name]); } catch (error) {
+    try { after[name] = slimCloud(before[name]); } catch (error) {
       return { page: weigh(before), pageBefore: weigh(before), pageFiles: 0, pageError: `${name}: ${String(error?.message ?? error)}`.slice(0, 200) };
     }
   }

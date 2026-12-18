@@ -117,3 +117,19 @@ test("ВК 0.72.13: сердце говорит через ВК без един�
     reset();
   }
 });
+
+test("0.73.0: человек, связавший площадки в Telegram, не новый и в ВК — и наоборот", async () => {
+  // Связка живёт в общей памяти сердца (`heart:link:`), поэтому проверяется на том же сердце: сначала слово в
+  // Telegram, потом знакомство в ВК — то же хранилище, другой транспорт и другая площадка (`PLATFORM: "vk"`).
+  const sent = [];
+  const api = { sendMessage: async (params) => { sent.push(params); return { message_id: 900 + sent.length }; } };
+  reset();
+  const tg = heart({ PHRASES: false, MANNERS: false });
+  await tg.onMessage(message("это я из ВК", { id: 77, chat: 77 }));
+  assert.match(sdk().sent.at(-1).text, /один человек/u);
+  const vkHeart = heart({ PLATFORM: "vk", PHRASES: false, MANNERS: false }, { api });
+  await vkHeart.onMessage(message("/start", { id: 77, chat: 77 }));
+  assert.ok(sent.length >= 1, "в ВК она тоже ответила");
+  assert.match(String(sent.at(-1).text), /и в Telegram/u, "в ВК она помнит, что человек писал и в Telegram");
+  assert.doesNotMatch(String(sent.at(-1).text), /тот же разговор/u);
+});

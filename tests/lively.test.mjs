@@ -51,6 +51,19 @@ test("события её дня: не больше одного в день, н
     ["break@12:16", "book@09:51", "-", "book@10:06", "prank@13:43"]);
   assert.equal(hhmm(keep.catGift("2026-11-19").from), "18:52");
   assert.equal(keep.catGift("2026-11-18"), null);
+  // 0.76.2 (хвост): добыча — в вечер по часам человека. Он лёг в 22:30 — вечер уехал, и Байт приносит раньше; без
+  // часов — как раньше. Иначе «принесёт вечером» расходилось бы с её же сном.
+  for (const bed of [22 * 60 + 30, 21 * 60 + 30, 20 * 60 + 30, 11 * 60 + 40]) {
+    const gift = keep.catGift("2026-11-19", { bed });
+    const stage = room.dayPlan("2026-11-19", { bed }).find(item => item.name === "вечер");
+    if (gift) assert.ok(gift.from >= stage.from && gift.to <= stage.to, `сон ${hhmm(bed)}: добыча ${hhmm(gift.from)} — вне вечера ${hhmm(stage.from)}–${hhmm(stage.to)}`);
+  }
+  // Раньше 21:30 сон не назначается (`BED_SPAN`), и вечер всегда кончается до добычи: даже при самом раннем сне
+  // Байт успевает принести игрушку до того, как она ляжет.
+  assert.ok(keep.catGift("2026-11-19", { bed: room.BED_SPAN[0] }), "при самом раннем сне добыча остаётся");
+  // А слишком поздняя добыча в вечер не влезает — тогда её нет, а не «через край».
+  const late = room.dayPlan("2026-11-19", { bed: room.BED_SPAN[0] }).find(item => item.name === "вечер");
+  assert.ok(keep.catGift("2026-11-19", { bed: room.BED_SPAN[0] }).to <= late.to, "добыча не заходит за вечер");
   // Её вещи — следы событий: набросков не больше трёх; сегодняшняя книга появляется, когда событие кончилось.
   assert.deepEqual([keep.ownThings("2026-11-15", 9 * 60).book, keep.ownThings("2026-11-15", 11 * 60).book, keep.ownThings("2026-11-26", 0).book], ["", "2026-11-15", "2026-11-21"]);
   assert.equal(keep.ownThings("2026-12-05", 0).book, "2026-12-03", "новая находка сменяет прежнюю");
@@ -328,7 +341,7 @@ test("пишет первой о событии своего дня — тем, 
   for (const words of ["пиши", "напиши стих", "не пиши так много букв"]) assert.equal(room.parseRoom(words), null, words);
 });
 
-test("улыбка картинкой (0.50.0): заплатка на лицо у двадцати пяти картинок; на рисунке не видна, пока её не покажут стили", async () => {
+test("улыбка картинкой (0.50.0): заплатка на лицо у пятидесяти одной картинки; на рисунке не видна, пока её не покажут стили", async () => {
   // Сообщение 51 («продолжай генерацию»): десять картинок хода — улыбка с закрытыми глазами для десяти поз; на ту же
   // позу в свитере она перенесена без новой картинки (лицо у нарядов одно), как веки.
   const { readdirSync } = await import("node:fs");
@@ -346,10 +359,12 @@ test("улыбка картинкой (0.50.0): заплатка на лицо �
     assert.match(smile.src, /^data:image\/webp;base64,[A-Za-z0-9+/=]+$/u);
   }
   // 0.52.0: одиннадцатая — «play» (она подмигивала; улыбка — оба глаза закрыты). У «play2» и «tea2» глаза закрыты и
-  // так (смеётся, пьёт), «walk» — шаг: улыбка-картинка есть у всех поз, где она нужна.
-  const poses = ["books", "feed", "play", "play3", "read", "tea", "tea3", "tidy", "work", "work2", "work3"];
+  // так (смеётся, пьёт): улыбка-картинка есть у всех поз, где она нужна.
+  const poses = ["books", "feed", "jealous", "jealous3", "pout2", "play", "play3", "read", "read2", "tea", "tea3", "tea4", "tidy", "tired2", "work", "work2", "work3"];
   // 0.72.8: пижамная сидящая с кружкой — своя, с улыбкой (у пижамы лица пар в свитере нет: картинка нарисована своя).
-  assert.deepEqual(smiling.sort(), [...poses, ...poses.map(name => `home-${name}`), "pajama-tea", "pajama-tea2", "pajama-tea3"].sort());
+  // 0.76.0: улыбка есть и у всех четырёх «идёт» — она не поза, но лицо у неё то же, и на ходу она улыбается.
+  const strides = ["walk", "home-walk", "pajama-walk", "hoodie-walk"];
+  assert.deepEqual(smiling.sort(), [...poses, ...poses.map(name => `home-${name}`), "pajama-tea", "pajama-tea2", "pajama-tea3", "pajama-tired2", "pajama-read", "home-tea2", "hoodie-tea", "hoodie-read", "hoodie-work", "hoodie-play", "hoodie-tidy", "hoodie-books", "hoodie-feed", ...strides].sort());
   // На рисунке: определение заплатки — рядом с картинкой, сама она — в слое головы, поверх век, и не видна.
   const sprite = { w: 300, h: 900, cx: 0.5, src: "data:image/webp;base64,AAAA", blink: { x: 120, y: 60, w: 60, h: 20, src: "data:image/webp;base64,AAAA" }, smile: { x: 118, y: 56, w: 64, h: 60, src: "data:image/webp;base64,BBBB" } };
   const drawn = scene.drawRoom({ part: "день", her: { key: "устала", pose: "desk" } }, { sprites: { tired: sprite } });
@@ -524,28 +539,35 @@ test("фразы со скриншота владельца (0.50.0): четыр
   for (const said of ["не пиши ночью", "не присылай мне сообщения ночью", "напиши мне сообщение", "хватит писать код", "не присылай мне котов"]) assert.notEqual(parseRoom(said)?.op, "noteoff", said);
 });
 
-test("взгляд в сторону картинкой (0.51.0): заплатка на глаза у восьми поз в обоих нарядах; скрыта, пока она не смотрит в ту сторону; лежит под веками", async () => {
+test("взгляд в сторону картинкой (0.51.0): заплатка на глаза у восьми поз в обоих нарядах и у четырёх «идёт»; скрыта, пока она не смотрит в ту сторону; лежит под веками", async () => {
   const { readFileSync, readdirSync } = await import("node:fs");
   const scene = await import("../miniapp/scene.js");
   const folder = new URL("../miniapp/her/", import.meta.url);
   const sprites = {};
   for (const file of readdirSync(folder)) sprites[file.replace(/\.js$/u, "")] = (await import(new URL(file, folder))).default;
   const gazing = Object.keys(sprites).filter(name => sprites[name].lookr || sprites[name].lookl).sort();
-  const poses = ["play3", "read", "tea", "tea3", "tidy", "work", "work2", "work3"];
-  assert.deepEqual(gazing, [...poses.map(name => `home-${name}`), ...poses].sort());
+  const poses = ["play", "play3", "read", "read2", "tea", "tea3", "tea4", "tidy", "work", "work2", "work3"];
+  // 0.76.0: взгляд есть и у всех четырёх «идёт» — она не поза, но глаза у неё те же.
+  const strides = ["walk", "home-walk", "pajama-walk", "hoodie-walk"];
+  assert.deepEqual(gazing, [...poses.map(name => `home-${name}`), ...poses, ...strides, "books", "home-tea2", "hoodie-read", "hoodie-tea", "tired2", "pout2", "home-books", "hoodie-work", "pajama-tea", "home-jealous", "home-pout2", "home-jealous3", "home-tired2", "hoodie-feed", "hoodie-books"].sort());
   // «Влево» (0.52.0). Сторону художник выбирает сам: и по слову «влево», и на зеркальном образце она смотрела
   // вправо. Помогла цель на картинке — жёлтый шарик слева от головы («смотрит на шарик»): у двух поз стоя вышло, у
   // трёх сидя она и с шариком посмотрела вправо. Поэтому «влево» — только у этих четырёх картинок.
-  assert.deepEqual(gazing.filter(name => sprites[name].lookl), ["home-tea", "home-work", "tea", "work"]);
+  // 0.76.0: и четыре «идёт» — на ходу она косятся в сторону, влево и вправо.
+  assert.deepEqual(gazing.filter(name => sprites[name].lookl), ["books", "home-books", "home-jealous3", "home-pout2", "home-tea", "home-tea2", "home-walk", "home-work", "hoodie-books", "hoodie-feed", "hoodie-read", "hoodie-tea", "hoodie-walk", "pajama-walk", "play3", "pout2", "read", "tea", "tidy", "walk", "work", "work3"]);
+  assert.deepEqual(gazing.filter(name => sprites[name].lookr && sprites[name].lookl), ["home-jealous3", "home-pout2", "home-tea", "home-tea2", "home-walk", "home-work", "hoodie-read", "hoodie-tea", "hoodie-walk", "pajama-walk", "play3", "pout2", "read", "tea", "tidy", "walk", "work", "work3"]);
+  // 0.76.0: взгляд в обе стороны есть у всех — и у четырёх «идёт» тоже.
+  assert.deepEqual(gazing.filter(name => !sprites[name].lookr), ["books", "home-books", "hoodie-books", "hoodie-feed"]);
   for (const name of gazing) {
     const { blink, lookr, lookl } = sprites[name];
     if (lookl) {
       assert.ok(Math.abs(lookl.x - blink.x) <= 8 && Math.abs(lookl.y - blink.y) <= 8 && Math.abs(lookl.w - blink.w) <= 8 && Math.abs(lookl.h - blink.h) <= 8, `${name}: ${JSON.stringify({ ...lookl, src: "" })}`);
       assert.match(lookl.src, /^data:image\/webp;base64,[A-Za-z0-9+/=]+$/u, name);
-      assert.notEqual(lookl.src, lookr.src, `${name}: «влево» — другая картинка, чем «вправо»`);
+      if (lookr) assert.notEqual(lookl.src, lookr.src, `${name}: «влево» — другая картинка, чем «вправо»`);
       assert.ok(scene.drawSprite(name, sprites[name]).includes(`<image id="r-her-${name}-lookl" x="${lookl.x}" y="${lookl.y}" width="${lookl.w}" height="${lookl.h}"`), name);
     }
     assert.ok(blink, `${name}: взгляд ставится по векам`);
+    if (!lookr) continue;
     // Заплатка — на глаза: того же размера, что веки, и на том же месте (плюс-минус подгонка).
     assert.ok(Math.abs(lookr.x - blink.x) <= 8 && Math.abs(lookr.y - blink.y) <= 8 && Math.abs(lookr.w - blink.w) <= 8 && Math.abs(lookr.h - blink.h) <= 8, `${name}: ${JSON.stringify({ ...lookr, src: "" })}`);
     assert.match(lookr.src, /^data:image\/webp;base64,[A-Za-z0-9+/=]+$/u, name);

@@ -245,6 +245,7 @@ export function sandbox({ lines = null, slim = true, app = false, door = false }
   const seed = join(dir, "seed"), phone = join(dir, "phone"), home = join(dir, "home"), bin = join(dir, "bin");
   for (const path of [join(seed, "scripts"), join(seed, "tgcloud/lib"), join(seed, "tgcloud/handlers"), home, bin]) mkdirSync(path, { recursive: true });
   copyFileSync(join(ROOT, "scripts/phone.sh"), join(seed, "scripts/phone.sh"));
+  copyFileSync(join(ROOT, "scripts/phone-home.mjs"), join(seed, "scripts/phone-home.mjs"));
   copyFileSync(join(ROOT, "scripts/inject-secrets.mjs"), join(seed, "scripts/inject-secrets.mjs"));
   copyFileSync(join(ROOT, "tgcloud/lib/secrets.js"), join(seed, "tgcloud/lib/secrets.js"));
   // Скрипт облегчения и его разборщик — как в настоящем коммите. `slim: false` — сборка до 0.36.3, без них.

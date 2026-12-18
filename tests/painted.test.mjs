@@ -190,18 +190,33 @@ test("поворот головы: третий кадр позы лежит р�
     read: ["readc", "r"], "home-read": ["home-readc", "l"],
     // Стоя: у подоконника с блокнотом, с метёлкой — влево в обоих нарядах (сторону выбирает художник).
     work2: ["work2c", "l"], "home-work2": ["home-work2c", "l"], tidy: ["tidyc", "l"], "home-tidy": ["home-tidyc", "l"],
+    // 0.75.2: под гирляндой, с ленточкой и зевающая — вправо.
+    tea2: ["tea2c", "r"], play: ["playc", "r"], tired: ["tiredc", "r"],
+    // 0.75.3: обиженные и ревнивые, танец с лентой, зевает под гирляндой, сон.
+    pout: ["poutc", "r"], pout2: ["pout2c", "r"], jealous: ["jealousc", "r"], jealous2: ["jealous2c", "r"],
+    play2: ["play2c", "r"], tired2: ["tired2c", "r"], sleep: ["sleepc", "r"],
   });
   // Каким рисунком страница приходит к этой позе: состояние и место.
   // 0.66.0: с кружкой у окна она сидит на подоконнике (`tea4`); стоящая с кружкой (`tea`) — у карты звёздного неба.
-  const HOW = { work: ["дело", "desk"], tea: ["уют", "map"], work3: ["дело", "chair"], tea3: ["уют", "chair"], read: ["уют", "read"], work2: ["дело", "sill"], tidy: ["дело", "dust"] };
+  const HOW = {
+    work: ["дело", "desk"], tea: ["уют", "map"], work3: ["дело", "chair"], tea3: ["уют", "chair"], read: ["уют", "read"],
+    work2: ["дело", "sill"], tidy: ["дело", "dust"],
+    // 0.75.2–0.75.3: у этих поворот есть только в куртке — место, где они стоят.
+    tea2: ["уют", "garland"], play: ["игра", "shelf"], tired: ["устала", "desk"],
+    pout: ["обида", "back"], pout2: ["обида", "shelf"], jealous: ["ревность", "garland"], jealous2: ["ревность", "desk"],
+    play2: ["игра", "dance"], tired2: ["устала", "garland"], sleep: ["сон", "nap"],
+  };
   assert.equal(scene.turnOf("work"), "workc");
   assert.equal(scene.turnOf("tea"), "teac");
   assert.equal(scene.turnOf("read"), "readc");
-  assert.equal(scene.turnOf("sleep"), null);
+  // 0.75.3: сон тоже поворачивается — она поднимает лицо, не просыпаясь; «кадра нет» теперь у несуществующего имени.
+  assert.equal(scene.turnOf("sleep"), "sleepc");
+  assert.equal(scene.turnOf("нет такой"), null);
   assert.equal(scene.turnOf(null), null);
   const load = async (name) => (await import(`../miniapp/her/${name}.js`)).default;
   for (const [pose, [turnName, side]] of Object.entries(scene.HER_TURNS)) {
-    const base = await load(pose), frame = await load(scene.frameOf(pose)), turn = await load(turnName);
+    // Второй кадр есть не у всех (0.75.2: у `play` и `tired` его нет) — тогда поворот лежит поверх одной картинки.
+    const base = await load(pose), frameName = scene.frameOf(pose), frame = frameName ? await load(frameName) : null, turn = await load(turnName);
     // Та же фигура того же роста; ось тела — там же, с поправкой на то, как легли волосы (ширина меняется).
     assert.equal(turn.h, base.h, turnName);
     // Ширина — по волосам: у повёрнутой головы они ложатся шире (сидя — до пятой части), ось от этого не зависит.
@@ -212,12 +227,12 @@ test("поворот головы: третий кадр позы лежит р�
     const [key, where] = HOW[pose.replace(/^home-/u, "")];
     const described = { part: pose.startsWith("home-") ? "вечер" : "день", sky: "clear", plant: "wet", her: { key, pose: where, beat: true, ...(pose.startsWith("home-") ? { wear: "home" } : {}) }, cat: null, things: [] };
     assert.equal(scene.spriteOf(described), pose);
-    const sprites = { [pose]: base, [scene.frameOf(pose)]: frame, [turnName]: turn };
+    const sprites = { [pose]: base, ...(frame ? { [frameName]: frame } : {}), [turnName]: turn };
     const withTurn = scene.drawParts(described, { sprites }).parts.join("");
     assert.ok(withTurn.includes(`<g class="alive t${side}">`), `${pose}: сторона взгляда — словом на группе`);
     assert.ok(withTurn.includes(`<g class="fr c"><use href="#r-her-${turnName}"`), `${pose}: третий кадр на рисунке`);
     // Кадр не пришёл — поза как раньше: два кадра, без слова о стороне.
-    const without = scene.drawParts(described, { sprites: { [pose]: base, [scene.frameOf(pose)]: frame } }).parts.join("");
+    const without = scene.drawParts(described, { sprites: { [pose]: base, ...(frame ? { [frameName]: frame } : {}) } }).parts.join("");
     assert.ok(!without.includes("fr c") && without.includes('<g class="alive">'), pose);
     // Рисунок целиком (листы, альбом) кладёт определение кадра сам.
     assert.ok(scene.drawRoom(described, { sprites }).includes(`id="r-her-${turnName}"`));

@@ -269,15 +269,18 @@ test("storage that never answered is a fault named once, not a silent amnesia", 
   assert.match(notices[0].text, /памят/i);
 });
 
-test("/start introduces her and mentions the sibling only when it exists", async () => {
+test("/start introduces her — and не называет второго, даже когда он подключён (0.73.0)", async () => {
   reset();
   await heart().onMessage(message("/start"));
   assert.match(sdk().sent[0].text, /Аи/);
   assert.doesNotMatch(sdk().sent[0].text, /вторая половина/);
 
+  // Сообщение 91: «убрать следы Юи». Знакомство — про неё саму; имя сестры на входе человеку ничего не даёт,
+  // а «профиль умеет она» — обещание того, чего в этом чате может не быть.
   reset();
   await heart({ ABILITIES_CHANNEL_ID: "-100500", ABILITIES_SECRET: SECRET }).onMessage(message("/start"));
-  assert.match(sdk().sent[0].text, /Юи/);
+  assert.doesNotMatch(sdk().sent[0].text, /Юи/);
+  assert.match(sdk().sent[0].text, /Могу поговорить, запомнить/u);
 });
 
 test("diagnostics are for the owner and name what is really connected", async () => {
@@ -346,7 +349,9 @@ test("наказания и деньги — не её работа: отказ 
   assert.equal(result.action, "intent");
   const text = sdk().sent.at(-1).text;
   assert.match(text, /не моё/);
-  assert.match(text, /Юи/);
+  // 0.73.0: и здесь без чужого имени — «ведутся не мной» вместо «ведёт Юи».
+  assert.doesNotMatch(text, /Юи/);
+  assert.match(text, /не мной/u);
   assert.doesNotMatch(text, /забанила|забанен/);
 });
 
@@ -448,7 +453,10 @@ test("with the bridge closed an ability phrase is refused honestly, not answered
   // cheap, immediate and the same every time.
   assert.equal(sdk().fetches.length, 0);
   assert.match(sdk().sent[0].text, /профил/i);
-  assert.match(sdk().sent[0].text, /Юи/);
+  // 0.73.0: сестры в отказе больше нет — есть своё. Прежнее «этим занимается Юи, а её здесь нет» человек читал как
+  // «меня урезали» и как обещание того, чего нет.
+  assert.doesNotMatch(sdk().sent[0].text, /Юи/u);
+  assert.match(sdk().sent[0].text, /не входит в мои умения/u);
   assert.deepEqual(await h.abilities.catalog({ actor: 5, chat: 5 }), []);
 });
 
@@ -461,7 +469,9 @@ test("a missing ability offers the invitation, and in a group it names who can a
   // Without a username there is no invented link, only the truth.
   const unknown = missingAbilityText({ tool: "render", reason: "bridge_closed", username: "" });
   assert.doesNotMatch(unknown, /t\.me/);
-  assert.match(unknown, /Юи/);
+  assert.match(unknown, /не входит в мои умения/u);
+  // Без моста имя сестры не называется вовсе: обещать того, чего нет, — хуже, чем сказать «это не моё» (0.73.0).
+  assert.doesNotMatch(unknown, /Юи/u);
 });
 
 test("a switched-off module is reported as switched off, not as a failure", async () => {
@@ -739,7 +749,7 @@ test("вопрос о профиле без данных не уходит к м
   reset();
   await heart().onMessage(message("какая у меня роль?"), KEY);
   assert.equal(sdk().fetches.length, 0, "факт не выдумывается моделью");
-  assert.match(sdk().sent.at(-1).text, /придумывать их я не стану/);
+  assert.match(sdk().sent.at(-1).text, /придумывать их не стану/u);
   assert.doesNotMatch(sdk().sent.at(-1).text, /Создатель|Полный доступ|12345/);
 
   // Вопрос, который не про факты, по-прежнему идёт к модели.
@@ -776,4 +786,38 @@ test("каталог спрашивается с типом чата и не п�
   // Повторный вопрос того же чата берётся из кэша: канал не гоняет лишнее.
   await bus.catalogue({ actor: 7, chat: -10, chatType: "supergroup" });
   assert.equal(seen.length, 2);
+});
+
+test("0.73.0: «это я из ВК» связывает площадки словом самого человека, и знакомство это помнит", async () => {
+  reset();
+  const h = heart();
+  // «привет» идёт к модели; здесь важен не ответ на него, а то, что записалось словом человека.
+  sdk().fetchQueue.push({ ok: true, status: 200, headers: { get: () => null }, json: async () => ({ choices: [{ message: { content: "Привет." }, finish_reason: "stop" }], usage: { prompt_tokens: 20, completion_tokens: 10, total_tokens: 30 } }) });
+  await h.onMessage(message("привет"));
+  await h.onMessage(message("это я из ВК"));
+  const linked = sdk().sent.at(-1).text;
+  assert.match(linked, /из ВК/u);
+  assert.match(linked, /один человек/u);
+  assert.doesNotMatch(linked, /тот же разговор/u, "разные хранилища площадок — общий разговор не обещается");
+  await h.onMessage(message("/start"));
+  assert.match(sdk().sent.at(-1).text, /Вы говорили, что пишете мне и в ВК/u);
+  // Номер страницы — из того же слова, и он же попадает в знакомство.
+  await h.onMessage(message("мой вк — vasyan"));
+  assert.match(sdk().sent.at(-1).text, /vasyan/u);
+  await h.onMessage(message("/start"));
+  assert.match(sdk().sent.at(-1).text, /страница vasyan/u);
+});
+
+test("0.73.0: «в ВК я пишу» — это не связка, а разговор; площадку называет только он сам", async () => {
+  const { platformSaid, vkIdSaid } = await import("../tgcloud/lib/personal.js");
+  assert.equal(platformSaid("это я из ВК"), "vk");
+  assert.equal(platformSaid("я пришёл из контакта"), "vk");
+  assert.equal(platformSaid("пишу из телеграма"), "tg");
+  assert.equal(platformSaid("как дела"), "");
+  // «я из ВК» без «это» — тоже он: шаблон не требует вводного слова.
+  assert.equal(platformSaid("я из вк"), "vk");
+  assert.equal(vkIdSaid("в ВК я vasyan"), "vasyan");
+  assert.equal(vkIdSaid("мой ВК — 12345"), "12345");
+  // «в ВК пишут люди» — не номер страницы: после «вк» стоит слово, а не ник.
+  assert.equal(vkIdSaid("в ВК пишут люди"), "");
 });

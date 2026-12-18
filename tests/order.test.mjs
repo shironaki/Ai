@@ -512,3 +512,39 @@ test("0.68.0: «проба голоса» — хозяину: фраза бес�
     assert.equal(calls("sendVoice").length + calls("sendAudio").length, 0);
   }
 });
+
+test("0.76.11: часы различают первый удар, паузу и восстановление; статус не заменяет тики", async () => {
+  reset(); let at = NOON;
+  const h = heart({}, { now: () => at });
+  const clock = async () => { await h.onMessage(message("статус", { id: OWNER }), KEY); return last(OWNER).split("\n").find(line => line.startsWith("Будильник:")); };
+  assert.match(await clock(), /ударов ещё не/u);
+  sdk().kv.set("heart:clock", JSON.stringify({ at: at - 24 * 3_600_000, prev: at - 24 * 3_600_000 - 60_000 }));
+  await h.tick({ deployed: true });
+  assert.match(await clock(), /жду следующий|ожидаю следующий/u);
+  assert.match(await clock(), /последний удар.*\d{4}-\d{2}-\d{2}.*\d\d:\d\d/u);
+  at += 61_000; await h.tick({});
+  assert.match(await clock(), /каждую минуту.*интервал.*1 мин/u);
+  at += 6 * 60_000;
+  assert.match(await clock(), /давно не приходили/u);
+  const before = sdk().kv.get("heart:clock"); await clock(); assert.equal(sdk().kv.get("heart:clock"), before);
+  at += 24 * 3_600_000; await h.tick({}); assert.match(await clock(), /жду следующий|ожидаю следующий/u);
+  at += 60_000; await h.tick({}); assert.match(await clock(), /каждую минуту/u);
+});
+
+test("0.76.11: границы частоты часов и устаревания не стали мягче", async () => {
+  for (const [every, age, expected] of [
+    [150_000, 0, /будят каждую минуту/u],
+    [150_001, 0, /будят раз в/u],
+    [60_000, 300_000, /будят каждую минуту/u],
+    [60_000, 300_001, /давно не приходили/u],
+    [3_600_000, 10_800_000, /будят раз в 60 мин/u],
+    [3_600_000, 10_800_001, /давно не приходили/u],
+    [6.5 * 3_600_000, 0, /будят раз в/u],
+    [6.5 * 3_600_000 + 1, 0, /жду следующий/u],
+  ]) {
+    reset(); const h = heart({}, { now: () => NOON });
+    sdk().kv.set("heart:clock", JSON.stringify({ at: NOON - age, prev: NOON - age - every, kind: "channel" }));
+    await h.onMessage(message("статус", { id: OWNER }), KEY);
+    assert.match(last(OWNER).split("\n").find(line => line.startsWith("Будильник:")), expected, `интервал=${every}, давность=${age}`);
+  }
+});

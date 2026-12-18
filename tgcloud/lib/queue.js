@@ -50,6 +50,10 @@ export function createQueue({ store = null, now = () => Date.now(), limit = 20, 
         isPrivate: Boolean(item.isPrivate),
         name: String(item.name ?? "").slice(0, 32),
         at: now(),
+        // 0.76.0, найденный хвост: срок, названный лимитом провайдера («после 00:01»), теперь переживает удар
+        // будильника. Раньше `drain` брал вопрос на каждом ударе и получал новый 429: очередь стояла до первого
+        // сообщения человека, хотя обещано «ответ придёт сам». 0 — брать сразу.
+        after: Number.isFinite(Number(item.after)) && Number(item.after) > now() ? Number(item.after) : 0,
       };
       if (await write(state, { seq: entry.id, items: [...fresh, entry] })) return { ok: true, id: entry.id, size: fresh.length + 1 };
     }
@@ -67,21 +71,35 @@ export function createQueue({ store = null, now = () => Date.now(), limit = 20, 
       if (!state.items.length) return { item: null, dropped: 0 };
       const fresh = state.items.filter(entry => now() - Number(entry.at) < ttlMs);
       const dropped = state.items.length - fresh.length;
-      const [item, ...rest] = fresh;
-      if (await write(state, { seq: state.seq, items: rest })) return { item: item ?? null, dropped };
+      // 0.76.0: вопрос со сроком «после …» ждёт своего часа в очереди, а не уходит из неё с новым отказом.
+      const ready = fresh.filter(entry => Number(entry.after ?? 0) <= now());
+      if (!ready.length) return fresh.length ? { item: null, dropped, later: fresh.length } : { item: null, dropped };
+      const [item, ...rest] = ready;
+      const waiting = fresh.filter(entry => entry !== item);
+      if (await write(state, { seq: state.seq, items: waiting })) return { item: item ?? null, dropped };
     }
     return { item: null, dropped: 0 };
   }
 
-  /** Вернуть вопрос в начало очереди: ответить снова не получилось. */
-  async function giveBack(item) {
+  /**
+   * Вернуть вопрос в начало очереди: ответить снова не получилось.
+   * `after` — раньше этого времени не брать (0.76.0): срок, который назвал сам провайдер.
+   */
+  async function giveBack(item, { after = 0 } = {}) {
     if (!item) return false;
+    const back = Number(after) > now() ? { ...item, after: Number(after) } : { ...item, after: 0 };
     for (let attempt = 0; attempt < 3; attempt++) {
       const state = await read();
       if (state.items.some(entry => entry.id === item.id)) return true;
-      if (await write(state, { seq: state.seq, items: [item, ...state.items].slice(0, limit) })) return true;
+      if (await write(state, { seq: state.seq, items: [back, ...state.items].slice(0, limit) })) return true;
     }
     return false;
+  }
+
+  /** Сколько вопросов ждёт своего срока прямо сейчас — для «статус» и для тика. */
+  async function later() {
+    const state = await read();
+    return state.items.filter(entry => now() - Number(entry.at) < ttlMs && Number(entry.after ?? 0) > now()).length;
   }
 
   async function size() {
@@ -93,5 +111,5 @@ export function createQueue({ store = null, now = () => Date.now(), limit = 20, 
     return (await read()).items.filter(entry => now() - Number(entry.at) < ttlMs && String(entry.chatId) === String(chatId) && String(entry.userId) === String(userId)).length;
   }
 
-  return Object.freeze({ push, take, giveBack, size, waiting });
+  return Object.freeze({ push, take, giveBack, size, waiting, later });
 }
