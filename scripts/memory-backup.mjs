@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /** Local VK memory only. No cloud credentials, external crypto packages or plaintext staging files.
- * Format AIBACK01: authenticated header + random 96-bit nonce + 128-bit tag + AES-256-GCM JSON.
+ * Envelope AIBACK01: authenticated header + nonce + tag + AES-256-GCM JSON.
+ * Payload v2 includes conversation history; readers also accept old kv-only payload v1.
  * Random 256-bit key is a separate private file, never a command-line secret.
  */
 import * as fs from "node:fs";
@@ -49,14 +50,24 @@ async function sqlite() {
   finally { process.emitWarning = emit; }
 }
 function validate(value) {
-  if (value?.v !== 1 || !Array.isArray(value.rows) || value.rows.length > ROWS) fail();
+  if (![1, 2].includes(value?.v) || !Array.isArray(value.rows) || value.rows.length > ROWS) fail();
   const keys = new Set();
   for (const row of value.rows) {
     if (typeof row?.key !== "string" || typeof row.value !== "string" || !Number.isSafeInteger(row.updated_at) || keys.has(row.key)) fail();
     keys.add(row.key);
   }
-  return value.rows;
+  const conversations = value.v === 1 ? [] : value.conversations;
+  if (value.v === 1 && Object.hasOwn(value, "conversations") || !Array.isArray(conversations) || value.rows.length + conversations.length > ROWS) fail();
+  const pairs = new Set();
+  for (const row of conversations) {
+    if (![row?.chat_id, row?.user_id].every(id => typeof id === "string" && id.length > 0 && id.length <= 200) || typeof row.messages !== "string" || !Number.isSafeInteger(row.updated_at)) fail();
+    const pair = JSON.stringify([row.chat_id, row.user_id]); if (pairs.has(pair)) fail(); pairs.add(pair);
+    const messages = JSON.parse(row.messages);
+    if (!Array.isArray(messages) || messages.length > 32 || messages.some(item => !["user", "assistant"].includes(item?.role) || typeof item.content !== "string" || item.content.length > 16000)) fail();
+  }
+  return { rows: value.rows, conversations };
 }
+const recordCount = snapshot => snapshot.rows.length + snapshot.conversations.length;
 function openRows(input, keyFile) {
   const key = keyOf(keyFile);
   try {
@@ -87,30 +98,41 @@ export async function backupLocal({ database, output, keyFile }) {
       size += Buffer.byteLength(JSON.stringify(row)) + 1;
       if (rows.length >= ROWS || size > MAX - 128) fail(); rows.push(row);
     }
-    validate({ v: 1, rows }); db.exec("COMMIT"); db.close(); db = null;
-    const plain = Buffer.from(JSON.stringify({ v: 1, rows }));
+    const conversations = [];
+    // Old local files may have only kv_state. Do not hide query/corruption errors in an existing table.
+    if (db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='ai_memory'").get()) {
+      for (const row of db.prepare("SELECT chat_id,user_id,messages,updated_at FROM ai_memory ORDER BY chat_id,user_id").iterate()) {
+        size += Buffer.byteLength(JSON.stringify(row)) + 1;
+        if (rows.length + conversations.length >= ROWS || size > MAX - 128) fail(); conversations.push(row);
+      }
+    }
+    const snapshot = { v: 2, rows, conversations };
+    validate(snapshot); db.exec("COMMIT"); db.close(); db = null;
+    const plain = Buffer.from(JSON.stringify(snapshot));
     try {
       if (plain.length > MAX) fail();
       const nonce = randomBytes(12), cipher = createCipheriv("aes-256-gcm", key, nonce); cipher.setAAD(MAGIC);
       const encrypted = Buffer.concat([cipher.update(plain), cipher.final()]);
       writeNew(output, Buffer.concat([MAGIC, nonce, cipher.getAuthTag(), encrypted]));
     } finally { plain.fill(0); }
-    return rows.length;
+    return recordCount(snapshot);
   } finally { key.fill(0); db?.close(); }
 }
-export async function verifyBackup({ input, keyFile }) { return openRows(input, keyFile).length; }
+export async function verifyBackup({ input, keyFile }) { return recordCount(openRows(input, keyFile)); }
 /** The identical reconstruction is exercised on disk by restore and in RAM by automated checks. */
 function fillRestored(db, rows) {
-  db.exec("PRAGMA journal_mode=DELETE; BEGIN IMMEDIATE; CREATE TABLE kv_state(key TEXT PRIMARY KEY,value TEXT NOT NULL,updated_at INTEGER NOT NULL); CREATE INDEX idx_kv_updated ON kv_state(updated_at)");
+  db.exec("PRAGMA journal_mode=DELETE; BEGIN IMMEDIATE; CREATE TABLE kv_state(key TEXT PRIMARY KEY,value TEXT NOT NULL,updated_at INTEGER NOT NULL); CREATE INDEX idx_kv_updated ON kv_state(updated_at); CREATE TABLE ai_memory(chat_id TEXT NOT NULL,user_id TEXT NOT NULL,messages TEXT NOT NULL,updated_at INTEGER NOT NULL,PRIMARY KEY(chat_id,user_id)); CREATE INDEX idx_ai_memory_updated ON ai_memory(updated_at)");
   const insert = db.prepare("INSERT INTO kv_state VALUES(?,?,?)");
-  for (const row of rows) insert.run(row.key, row.value, row.updated_at);
+  for (const row of rows.rows) insert.run(row.key, row.value, row.updated_at);
+  const conversation = db.prepare("INSERT INTO ai_memory VALUES(?,?,?,?)");
+  for (const row of rows.conversations) conversation.run(row.chat_id, row.user_id, row.messages, row.updated_at);
   db.exec("COMMIT");
-  if (db.prepare("PRAGMA integrity_check").get().integrity_check !== "ok" || db.prepare("SELECT COUNT(*) AS n FROM kv_state").get().n !== rows.length) fail();
+  if (db.prepare("PRAGMA integrity_check").get().integrity_check !== "ok" || db.prepare("SELECT COUNT(*) AS n FROM kv_state").get().n !== rows.rows.length || db.prepare("SELECT COUNT(*) AS n FROM ai_memory").get().n !== rows.conversations.length) fail();
 }
 export async function probeRestore({ input, keyFile }) {
   const rows = openRows(input, keyFile), DatabaseSync = await sqlite();
   const db = new DatabaseSync(":memory:");
-  try { db.exec("PRAGMA temp_store=MEMORY"); fillRestored(db, rows); return rows.length; }
+  try { db.exec("PRAGMA temp_store=MEMORY"); fillRestored(db, rows); return recordCount(rows); }
   finally { db.close(); }
 }
 export async function restoreLocal({ input, output, keyFile }) {
@@ -127,7 +149,7 @@ export async function restoreLocal({ input, output, keyFile }) {
     db.close(); db = null;
     const check = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
     try { regular(check, MAX * 4, true); fs.fsyncSync(check); } finally { fs.closeSync(check); }
-    ok = true; return rows.length;
+    ok = true; return recordCount(rows);
   } finally {
     db?.close();
     if (!ok) for (const suffix of ["", "-journal"]) { try { fs.unlinkSync(file + suffix); } catch { /* best effort cleanup, no overwrite */ } }
@@ -254,6 +276,8 @@ const HELP = `Память ВК: локальная зашифрованная �
 Ключ хранить отдельно от архива, с отдельной защищённой копией. Потерянный ключ
 не восстанавливается. Новое имя обязательно: рабочую базу не перезаписываю.
 После restore проверить NEW.db; заменять рабочую базу только при остановленном ВК.
+Копия включает kv_state и ai_memory. Новые архивы требуют инструмента 0.76.26+;
+старые v1 читаются. Число записей — сумма строк обеих таблиц, не число сообщений.
 Работающая база остаётся незашифрованной. Облачную память Telegram не копирует.
 Автоматически при запуске ВК: VK_BACKUP=1, VK_BACKUP_DIR=/своя-папка/копии,
 VK_BACKUP_KEY=/отдельная-папка/recovery.aikey; VK_BACKUP_EVERY=21600 (секунды),

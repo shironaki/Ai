@@ -2,15 +2,15 @@
  * Память сердца вне Telegram (0.72.14, идея 217): тот же договор `db`, что у платформы, — поверх SQLite в Node.
  *
  * Владелец спросил: «а зачем сервер, если ВК сам даёт публиковать бота». Сервер не нужен ни боту, ни хостингу: ВК даёт
- * токен, Long Poll и `messages.send`. Нужна только **её память вне базы платформы** — и это одна таблица
- * ключ-значение. Такую таблицу держит SQLite, который уже есть в Node 22 (`node:sqlite`, без пакетов и без сети):
+ * токен, Long Poll и `messages.send`. Нужна **её память вне базы платформы**:
+ * факты и переписка. Их хранит SQLite в Node 22 (`node:sqlite`, без пакетов и без сети):
  * файл рядом с телефоном. `createHeartStore` (`store.js`) от неё не меняется — он ждёт `get`/`run`/`all`.
  *
  * Имена и типы — как в `tgcloud/schema.js`: `kv_state(key, value, updated_at)`. `value` — текст JSON: одинаково
- * хранится у платформы и здесь, поэтому резервная копия одной стороны читается другой.
+ * хранится у платформы и здесь. ai_memory хранит JSON-историю по паре chat_id/user_id.
  *
- * Чего здесь нет намеренно: миграций и чужих таблиц. Сердце владеет только `kv_state`; всё остальное — дело того, кто
- * его запускает.
+ * Локальная схема включает kv_state и ai_memory, как на платформе: факты и историю
+ * разговора. CREATE IF NOT EXISTS дополняет старый файл, не удаляя его записи.
  */
 
 /**
@@ -72,6 +72,15 @@ export async function openLocalDb(file = ":memory:") {
     updated_at INTEGER NOT NULL
   )`);
   raw.exec("CREATE INDEX IF NOT EXISTS idx_kv_updated ON kv_state(updated_at)");
+  // store.memory uses this table too. Without it VK silently lost conversation history.
+  raw.exec(`CREATE TABLE IF NOT EXISTS ai_memory (
+    chat_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    messages TEXT NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY(chat_id, user_id)
+  )`);
+  raw.exec("CREATE INDEX IF NOT EXISTS idx_ai_memory_updated ON ai_memory(updated_at)");
   protect();
   } catch (error) { raw.close(); throw error; }
   /** Параметры платформы приходят объектом с двоеточиями — SQLite в Node ждёт обычные имена. */
