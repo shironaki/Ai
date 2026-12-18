@@ -817,7 +817,7 @@ main() {
           reasons="$(why_tests)"
           [ -n "$reasons" ] || reasons="$(grep -v '^[[:space:]]*$' "$TEST_LOG" 2>/dev/null | tail -n 5)"
           printf '%s\n' "$reasons" | while IFS= read -r line; do log "   $line"; done
-          log "   Если дело в самом телефоне, а не в коде: строка HEART_TESTS=off в $ENV_FILE."
+          log "   Не отключайте тесты: передайте названия упавших проверок и строки причины выше, без настроек и ключей."
           return 1
         fi
         printf '%s\n' "$head" > "$TESTED"
@@ -1304,7 +1304,7 @@ EOF
       else
         echo "✗ тесты на этом устройстве не проходят (журнал: $TEST_LOG):"; bad=1
         why_tests | sed 's/^/   /'
-        echo "   Если дело в устройстве, а не в коде — строка HEART_TESTS=off."
+        echo "   Не отключайте тесты: передайте названия упавших проверок и строки причины, без настроек и ключей."
       fi
     fi
     if [ "$bad" = 0 ]; then echo "Готово к работе: bash scripts/phone.sh"

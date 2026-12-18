@@ -301,7 +301,8 @@ test("тесты не прошли — в облако ничего не ухо�
         "   ✖ канал: опоздавший ответ",
         `       ${named ? "AssertionError [ERR_ASSERTION]: " : ""}ответ снимает молчание`,
       ], kind);
-      assert.match(lines[from + 5], /Если дело в самом телефоне/u, kind);
+      assert.match(lines[from + 5], /Не отключайте тесты/u, kind);
+      assert.doesNotMatch(out, /HEART_TESTS=off/u, kind);
       assert.doesNotMatch(out, /failing tests|not ok|\(\d[\d.]*ms\)/u, kind);
     }
 

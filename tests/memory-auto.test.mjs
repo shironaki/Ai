@@ -95,8 +95,14 @@ test("откат часов и одинаковая миллисекунда н�
 }));
 
 test("общая или подменённая папка архивов отвергается, база остаётся на месте", () => home(async (opts, db, root) => {
-  const shared = join(root, "shared"); fs.mkdirSync(shared, { mode: 0o755 });
+  const shared = join(root, "shared"); fs.mkdirSync(shared, { mode: 0o700 });
+  // mkdir modes are filtered by umask (Termux commonly uses 077).
+  // Make the unsafe fixture actually readable by others under either mask.
+  fs.chmodSync(shared, 0o755);
+  assert.equal(fs.statSync(shared).mode & 0o777, 0o755);
   await assert.rejects(api.rotateBackups({ ...opts, directory: shared }));
+  // Isolate the symlink rejection from the permissions rejection.
+  fs.chmodSync(shared, 0o700);
   const link = join(root, "link"); fs.symlinkSync(shared, link);
   await assert.rejects(api.rotateBackups({ ...opts, directory: link }));
   assert.equal((await db.get("SELECT value FROM kv_state WHERE key='private'")).value, "секретная память");
@@ -191,4 +197,14 @@ test("ошибка spawn скрывается; слушатель выхода �
   api.launchBackupWorker({ env, database: "/db", report, spawnChild: () => child, onExit: () => () => { detached++; } });
   child.emit("error", Error("SECRET")); child.emit("close", 1);
   assert.equal(detached, 1); assert.doesNotMatch(reports.join(" "), /SECRET/u);
+});
+
+test("проверка общей папки не зависит от строгой umask077 телефона", () => {
+  const env = { ...process.env }; delete env.NODE_TEST_CONTEXT;
+  const script = `process.umask(0o077); await import(${JSON.stringify(import.meta.url)});`;
+  return import("node:child_process").then(({ spawnSync }) => {
+    const child = spawnSync(process.execPath, ["--test-reporter=tap", "--test-name-pattern=^общая или подменённая папка", "--input-type=module", "-e", script], { encoding: "utf8", timeout: 30000, env });
+    assert.equal(child.status, 0, child.stdout + child.stderr);
+    assert.match(child.stdout, /# pass 1\b/u);
+  });
 });
