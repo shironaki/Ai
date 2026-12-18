@@ -142,7 +142,7 @@ export function createFun({
   book = null, bond = null, voice = (turn, text) => text, likes = async () => true, bookCtx = () => ({}),
   isMinor = async () => false,
   // «До 8:00» по часам того, кто просит: ближайший такой час → { until, clock } (от сердца).
-  untilClock = null, inspectLog = async () => [], chatMemory = false, platform = "telegram",
+  inspectDiscussion = async () => "", untilClock = null, inspectLog = async () => [], chatMemory = false, platform = "telegram",
 } = {}) {
   const ACTION_TITLE = (key) => RP_ACTIONS.find(item => item.key === key)?.title ?? key;
   const pick = (list) => list[Math.min(list.length - 1, Math.floor(random() * list.length))];
@@ -208,6 +208,8 @@ export function createFun({
       lines.push(`Доступная выборка: ${available.length} сообщений${times.length ? `, с ${new Date(Math.min(...times)).toISOString()} по ${new Date(Math.max(...times)).toISOString()}` : ""}.`);
       lines.push(`Имена в доступной выборке (не полный список участников): ${people.slice(0, 10).join(", ") || "неизвестны"}.`);
     } else lines.push("Сохранённых сообщений для анализа сейчас нет. Это не значит, что чат раньше молчал.");
+    const discussion = await inspectDiscussion(turn.chatId).catch(() => "Реестр обсуждения: не удалось прочитать записи.");
+    if (discussion) lines.push(discussion);
     if (platform === "vk") lines.push("ВК: сведения о правах, числе участников и администраторах через нынешний транспорт недоступны.");
     lines.push("Полного списка всех участников у меня нет. Старую историю до доступной выборки я не скачиваю. Канал и его обсуждение — разные чаты. Личную память сюда не переношу.");
     lines.push("Это отчёт о доступе и выборке, а не заявление, что я прочитала весь чат. Ничьи права и настройки не изменяла.");

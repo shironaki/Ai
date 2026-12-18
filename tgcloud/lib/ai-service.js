@@ -1,3 +1,4 @@
+import { contextExcerpt } from "./sources.js";
 import { sleep } from "./timers.js";
 import { CHARACTER_PROMPT, CORE_PROMPT } from "./ai-character.js";
 import { readLimits, DEFAULT_REST_MS } from "./brains.js";
@@ -270,15 +271,15 @@ export function stumbleOf(result = {}) {
  *
  * Восемь сообщений по четыре тысячи знаков — это до восьми тысяч токенов на
  * каждое «привет». Смысл разговора держат последние реплики; от старых
- * достаточно начала, чтобы нить не терялась.
+ * выбирается совпадающий с текущим вопросом фрагмент; без опор — начало.
  */
-export function compactHistory(history = []) {
+export function compactHistory(history = [], query = "") {
   const items = Array.isArray(history) ? history : [];
   return items.map((item, index) => {
     const recent = index >= items.length - 4;
     const limit = recent ? 700 : 200;
     const content = String(item.content ?? "");
-    return { role: item.role, content: content.length > limit ? `${truncateSafely(content, limit).trimEnd()}…` : content };
+    return { role: item.role, content: query ? contextExcerpt(content, limit, query) : content.length > limit ? `${truncateSafely(content, limit).trimEnd()}…` : content };
   });
 }
 
@@ -723,7 +724,7 @@ export function createAiService({
       ].filter(Boolean).join("\n\n");
       const messages = [
         { role: "system", content: system },
-        ...compactHistory(fullHistory),
+        ...compactHistory(fullHistory, userText),
         { role: "user", content: userText },
       ];
       const temperature = Number.isFinite(profile?.temperature) ? Math.max(0, Math.min(1, profile.temperature)) : 0.7;

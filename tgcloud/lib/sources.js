@@ -27,6 +27,34 @@ const AGENT = "AiHeart/1.0 (Telegram companion bot; no tracking)";
 
 /** К виду для сравнения: регистр, «ё», лишние пробелы. */
 export const fold = (text) => String(text ?? "").toLowerCase().replace(/ё/gu, "е").replace(/\s+/gu, " ").trim();
+/** Лексические опоры текущего вопроса, не семантический поиск/инструкции. */
+export function contextTerms(value) {
+  const stop = /^(?:напомни|расскажи|объясни|пожалуйста|решили|решение|подробности|сегодня|вчера|завтра|когда|почему|какой|какая|какие|который|которые|можешь|можно|нужно|насчет|поводу|время|скажи|продолжим)$/u;
+  return [...new Set((fold(value).match(/[\p{L}\p{N}]+/gu) ?? []).filter(word => word.length >= 4 && !stop.test(word)).map(word => word.slice(0, 5)))].slice(0, 24);
+}
+export function contextScore(value, terms) {
+  const words = fold(value).match(/[\p{L}\p{N}]+/gu) ?? [];
+  return terms.reduce((sum, term) => sum + Number(words.some(word => word.startsWith(term))), 0);
+}
+/** Окно исходного текста с максимумом совпадений, без выдуманного пересказа. */
+export function contextExcerpt(value, limit, query = "") {
+  const text = String(value ?? "");
+  if (text.length <= limit) return text;
+  const terms = contextTerms(query);
+  let start = 0, best = contextScore(text.slice(0, limit - 2), terms);
+  for (const match of text.matchAll(/[\p{L}\p{N}]+/gu)) {
+    if (!terms.some(term => fold(match[0]).startsWith(term))) continue;
+    const at = Math.max(0, Math.min(match.index - Math.floor(limit / 4), text.length - limit + 2));
+    const score = contextScore(text.slice(at, at + limit - 2), terms);
+    if (score > best) { start = at; best = score; }
+  }
+  // Не разрезать пару UTF-16. Два многоточия входят в тот же бюджет.
+  if (start && /[\uDC00-\uDFFF]/u.test(text[start])) start++;
+  let end = start + limit - 2;
+  if (/[\uD800-\uDBFF]/u.test(text[end - 1])) end--;
+  return `${start ? "…" : ""}${text.slice(start, end).trim()}…`;
+}
+
 /** Ключ города: без дефисов и пробелов — «нью йорк» и «Нью-Йорк» одно и то же. */
 export const cityKey = (text) => fold(text).replace(/[\s\-–—.]+/gu, "");
 

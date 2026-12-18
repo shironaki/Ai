@@ -142,10 +142,11 @@ export function rightsFrames(facts = null) {
  * С 0.21.0 сердце говорит о новой сборке само — первым же сообщением; с 0.22.0
  * — сразу после публикации, не дожидаясь, пока ей кто-нибудь напишет.
  */
-export const BUILD = "0.76.27";
+export const BUILD = "0.76.28";
 
 /** Что изменилось в этой сборке — словами для владельца, не списком коммитов. */
 export const RELEASE_NOTES = Object.freeze([
+  "0.76.28 — три связанных улучшения разговора: в доступной переписке подбираю фрагменты по текущему вопросу, а не только начала длинных сообщений; ищу подтверждённые решения чата по теме без модели и учитываю относящиеся записи при ответе на сообщение. В паспорте чата показываю явные решения, вопросы и предложения. Это не полная история и не автоматическое согласие всех. Добавила знания о каплях на холодном стакане и эхе",
   "0.76.27 — исправила тест, который останавливал публикацию на телефоне: строгие права превращали тестовую общую папку в закрытую. Теперь проверка задаёт нужные права явно и отдельно повторяется при строгой настройке. Защиту копий не ослабляла, тесты отключать не предлагаю. Могу объяснить, почему металл кажется холоднее дерева той же температуры",
   "0.76.26 — исправила историю разговора в ВК: локальному файлу не хватало таблицы переписки, хотя факты сохранялись. Теперь доступная история переживает перезапуск и разделена по человеку и чату. Включила её в зашифрованные копии нового формата; старые архивы читаю. Уточнила знания о солёности моря, молнии и давлении в горах",
   "0.76.25 — память ВК можно копировать автоматически: отдельный работник шифрует архив и проверяет восстановление в памяти. Лишние старые копии удаляю только после успешной новой проверки; неверный ключ и повреждённые архивы не стираю. Включение явное, ключ отдельно. Добавила знания о красном закате, испарении и цифровой подписи",
@@ -664,6 +665,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
 
   const fun = createFun({
     api, store, sources, policy, personal, pulse, random, now, owner, has, name: NAME,
+    inspectDiscussion: chatId => chatbook.discussionOverview(chatId),
     inspectLog: chatId => chatlog.recent(chatId, 200), chatMemory: CHAT_MEMORY, platform: PLATFORM,
     book: PHRASES ? book : null, bond: PHRASES ? bond : null,
     voice: (turn, text) => voiced(turn, text),
@@ -6799,7 +6801,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
       if (replied) lines.push("Явный ответ конкретному сообщению важнее недавней общей темы: продолжай именно его; если связь непонятна — уточни, не подменяй вопрос соседним разговором.");
       const tone = TONE_LINE[(await fun.chatSettings(turn.chatId).catch(() => ({}))).tone];
       if (tone) lines.push(tone);
-      const agenda = replied ? "" : await chatbook.discussionContext(turn.chatId).catch(() => "");
+      const agenda = await chatbook.discussionContext(turn.chatId, `${prompt} ${quoted}`, { relevantOnly: Boolean(replied) }).catch(() => "");
       if (agenda) lines.push(agenda);
       const saved = await store.get(`heart:thread:${turn.chatId}`).catch(() => null);
       // Свои реплики человек видит в личной истории; здесь — чужие, чтобы
