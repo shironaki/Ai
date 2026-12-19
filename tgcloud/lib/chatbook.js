@@ -86,6 +86,8 @@ const DISCUSSION_STATUS = Object.freeze({ proposed: "предложено", open
 export function parseDiscussion(value) {
   const raw = String(value ?? "").replace(/\s+/gu, " ").trim();
   const text = fold(raw).replace(/[.!?…]+$/u, "").trim();
+  const capture = text.match(/^запиши это как (предложение|вопрос)$/u);
+  if (capture) return { op: "capture", kind: capture[1] === "вопрос" ? "question" : "proposal" };
   const add = raw.match(/^(предложение|вопрос)\s+чата\s*:\s*(.*)$/iu);
   if (add) return { op: "add", kind: /^вопрос$/iu.test(add[1]) ? "question" : "proposal", text: add[2] };
   const lists = { "решения чата": "confirmed", "что мы решили": "confirmed", "открытые вопросы": "open", "вопросы чата": "open", "предложения чата": "proposed", "обсуждение чата": "all" };
@@ -192,6 +194,7 @@ export function createChatbook({
     for (const row of value.items) {
       if (!Number.isSafeInteger(row?.id) || row.id < 1 || row.id >= value.next || ids.has(row.id) || !["proposal", "question"].includes(row.kind) || !Object.hasOwn(DISCUSSION_STATUS, row.status) || typeof row.text !== "string" || row.text.length > DISCUSSION_TEXT || typeof row.by !== "string") return null;
       if (!(row.kind === "question" ? ["open", "closed"] : ["proposed", "confirmed", "revoked", "withdrawn"]).includes(row.status)) return null;
+      if (row.evidence != null && (!Number.isSafeInteger(row.evidence.id) || row.evidence.id < 1 || typeof row.evidence.by !== "string" || typeof row.evidence.who !== "string")) return null;
       ids.add(row.id);
     }
     return value;
@@ -200,9 +203,10 @@ export function createChatbook({
   const discussionRow = (row, short = false) => {
     const text = short && row.text.length > 120 ? `${row.text.slice(0, 120)}…` : row.text;
     const stamp = item => `${safeName(item?.who, short ? 16 : 32) || "участник"}${!short && Number.isFinite(item?.at) && Math.abs(item.at) <= 8.64e15 ? ` ${new Date(item.at).toISOString()}` : ""}`;
+    const evidence = row.evidence ? `; источник: сообщение №${row.evidence.id}, ${safeName(row.evidence.who) || "участник"}` : "";
     const confirmed = row.confirmed ? `; подтвердил(а): ${stamp(row.confirmed)}` : "";
     const changed = row.changedWho && row.status !== "confirmed" ? `; ${row.status === "revoked" ? "отменил(а)" : "изменил(а)"}: ${stamp({ who: row.changedWho, at: row.changedAt })}` : "";
-    return `№${row.id} [${DISCUSSION_STATUS[row.status]}] ${text} — автор: ${safeName(row.who, short ? 16 : 32) || "участник"}${confirmed}${changed}`;
+    return `№${row.id} [${DISCUSSION_STATUS[row.status]}] ${text} — автор: ${safeName(row.who, short ? 16 : 32) || "участник"}${confirmed}${changed}${evidence}`;
   };
 
   /** Реестр — собственные явные записи людей, не решения, угаданные моделью. */
@@ -211,6 +215,13 @@ export function createChatbook({
     if (!asked) return null;
     if (!turn.inGroup) return say(turn, "Обсуждение смотрят и ведут в самой группе. Из лички чужие записи не открываю.");
     if (turn.dry) return say(turn, "Разобрала бы как реестр обсуждения — репетиция, ничего не читаю и не записываю.");
+    if (asked.op === "capture") {
+      const original = turn.message?.reply_to_message;
+      if (!original || original.from?.is_bot !== false || original.from?.id == null || !Number.isSafeInteger(original.message_id) || original.message_id <= 0 || original.forward_origin || original.forward_date || original.external_reply || original.chat?.id != null && String(original.chat.id) !== String(turn.chatId) || original.message_thread_id != null && original.message_thread_id !== turn.extra?.message_thread_id) return say(turn, "Нужен ответ на исходное сообщение человека в этой же теме, не на пересылку или ответ бота. По номеру из другого чата записи не открываю.");
+      asked.text = typeof original.text === "string" ? original.text : original.caption;
+      asked.evidence = { id: original.message_id, by: String(original.from.id), who: safeName(original.from.first_name) || "участник" };
+      asked.op = "add";
+    }
     if (!store?.available || typeof store.getChecked !== "function" || typeof store.update !== "function") return discussionUnavailable(turn);
     const key = DISCUSSION_KEY(turn.chatId, turn.extra?.message_thread_id);
     const checked = await store.getChecked(key);
@@ -245,10 +256,10 @@ export function createChatbook({
       const current = readDiscussion(value);
       if (!current) return null;
       if (asked.op === "add") {
-        const duplicate = source == null ? null : current.items.find(row => row.source === source && row.by === actor);
+        const duplicate = current.items.find(row => (source != null && row.source === source && row.by === actor) || (asked.evidence && row.kind === asked.kind && row.evidence?.id === asked.evidence.id));
         if (duplicate) { chosen = duplicate; outcome = "duplicate"; return null; }
         if (current.items.length >= DISCUSSION_MAX || current.next > 999999999) { outcome = "full"; return null; }
-        chosen = { id: current.next, kind: asked.kind, status: asked.kind === "question" ? "open" : "proposed", text: asked.text, by: actor, who, source, at: changedAt };
+        chosen = { id: current.next, kind: asked.kind, status: asked.kind === "question" ? "open" : "proposed", text: asked.text, by: actor, who, source, at: changedAt, ...(asked.evidence ? { evidence: asked.evidence } : {}) };
         outcome = "added";
         return { v: 1, next: current.next + 1, items: [...current.items, chosen] };
       }
@@ -274,7 +285,7 @@ export function createChatbook({
       return discussionUnavailable(turn);
     }
     if (outcome === "cleared") return say(turn, "Обсуждение очищено. Следующий номер не сброшен: старый номер не относится к новой записи.");
-    if (outcome === "added") return say(turn, `${chosen.kind === "question" ? "Вопрос" : "Предложение"} №${chosen.id} записан${chosen.kind === "question" ? "" : "о"}: ${chosen.text}\n${chosen.kind === "question" ? `Закрыть автору или админу — «закрой вопрос ${chosen.id}».` : `Это ещё не решение. Подтвердить админу — «подтверди решение ${chosen.id}».`}`);
+    if (outcome === "added") return say(turn, `${chosen.kind === "question" ? "Вопрос" : "Предложение"} №${chosen.id} записан${chosen.kind === "question" ? "" : "о"}: ${chosen.text}${chosen.evidence ? `\nИсточник: сообщение №${chosen.evidence.id}, ${safeName(chosen.evidence.who) || "участник"}. Записал(а): ${safeName(chosen.who) || "участник"}.` : ""}\n${chosen.kind === "question" ? `Закрыть автору или админу — «закрой вопрос ${chosen.id}».` : `Это ещё не решение. Подтвердить админу — «подтверди решение ${chosen.id}».`}`);
     return say(turn, `${discussionRow(chosen)}\nПодтверждение админа — отметка в реестре, не голосование и не согласие всех.`);
   }
 

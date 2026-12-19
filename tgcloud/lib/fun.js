@@ -19,7 +19,7 @@ import {
 } from "./chatown.js";
 
 export const CHAT_KEY = (chatId) => `heart:chat:${chatId}`;
-const DEFAULTS = Object.freeze({ rp: true, gifs: true, welcome: true, welcomeText: "", quietUntil: 0, tone: "" });
+const DEFAULTS = Object.freeze({ followup: false, rp: true, gifs: true, welcome: true, welcomeText: "", quietUntil: 0, tone: "" });
 
 const MINUTE = 60_000;
 const QUIET = /^(?:помолчи|замолчи|молчи|тихо|тише|цыц|не\s+(?:пиши|отвечай|говори|шуми)|отдохни|тихий\s+час|объяви\s+тихий\s+час)(?:те)?(?:\s+(?:пожалуйста|тут|здесь|пока|немного|чуть-чуть|в\s+(?:этом\s+)?чате))*(?:\s+(?:на\s+)?(полчаса|сутки|день|(\d{1,3})?\s*(минут[уы]?|мин|час(?:а|ов)?|ч)))?$/u;
@@ -118,6 +118,8 @@ export function parseChatSetting(text) {
   if (new RegExp(`^(?:${RP_WORD}\\s+без\\s+${GIF_WORD}|${OFF}\\s+${GIF_WORD}|без\\s+${GIF_WORD})$`, "u").test(value)) return { patch: { gifs: false }, done: "Хорошо, действия — только словами, без гифок." };
   if (new RegExp(`^(?:${RP_WORD}\\s+с\\s+(?:гифками|гиф|gif)|${ON}\\s+${GIF_WORD}|с\\s+гифками)$`, "u").test(value)) return { patch: { gifs: true }, done: "Гифки к действиям вернула." };
   if (/^(?:(?:покажи|какие)\s+)?настройки\s+(?:чата|группы|беседы)$/u.test(value)) return { show: "all" };
+  if (/^(?:поддерживай разговор|продолжай разговор без обращения)$/u.test(value)) return { patch: { followup: true }, done: "Буду отвечать на одно короткое продолжение того же человека без имени в течение 90 секунд после моего ответа модели, если никто не вмешался. Память чата должна быть включена. Выключить — «отвечай только по обращению»." };
+  if (/^(?:отвечай только по обращению|не поддерживай разговор)$/u.test(value)) return { patch: { followup: false }, done: "Теперь отвечаю только по обращению или reply на моё сообщение." };
   // Манера в этом чате: «будь серьёзнее», «будь веселее», «говори короче».
   for (const [tone, words] of TONES) {
     if (new RegExp(`^(?:будь|говори|общайся|веди\\s+себя|отвечай)${WHERE}\\s+(?:${words})${WHERE}$`, "u").test(value)) {
@@ -130,6 +132,7 @@ export function parseChatSetting(text) {
 /** Только явная просьба об этом чате, без произвольного номера/ссылки. */
 export function parseChatInspect(text) {
   const value = fold(text).replace(/[.!?…]+$/u, "");
+  if (/^(?:изучи этот чат подробно|разбери переписку чата|найди предложения и вопросы в чате)$/u.test(value)) return { inspect: true, semantic: true };
   return /^(?:изучи(?:те)?\s+(?:этот\s+чат|эту\s+группу|(?:тут|здесь)\s+все)|(?:проанализируй|исследуй)(?:те)?\s+(?:этот\s+)?чат|(?:сделай|покажи)(?:те)?\s+(?:анализ|паспорт)\s+чата|паспорт\s+чата|что\s+ты\s+видишь\s+в\s+этом\s+чате)$/u.test(value) ? { inspect: true } : null;
 }
 
@@ -142,7 +145,7 @@ export function createFun({
   book = null, bond = null, voice = (turn, text) => text, likes = async () => true, bookCtx = () => ({}),
   isMinor = async () => false,
   // «До 8:00» по часам того, кто просит: ближайший такой час → { until, clock } (от сердца).
-  inspectDiscussion = async () => "", untilClock = null, inspectLog = async () => [], chatMemory = false, platform = "telegram",
+  analyze = async () => null, inspectDiscussion = async () => "", untilClock = null, inspectLog = async () => [], chatMemory = false, platform = "telegram",
 } = {}) {
   const ACTION_TITLE = (key) => RP_ACTIONS.find(item => item.key === key)?.title ?? key;
   const pick = (list) => list[Math.min(list.length - 1, Math.floor(random() * list.length))];
@@ -156,8 +159,7 @@ export function createFun({
   }
   async function saveChat(chatId, patch) {
     if (!store?.available) return false;
-    const before = await store.get(CHAT_KEY(chatId)).catch(() => null);
-    return store.set(CHAT_KEY(chatId), { ...(before && typeof before === "object" ? before : {}), ...patch, at: now() });
+    return store.update(CHAT_KEY(chatId), before => before != null && (typeof before !== "object" || Array.isArray(before)) ? null : { ...before, ...patch, at: now() }, { strict: true });
   }
 
   /** Может ли человек менять настройки чата: хозяин, личка, админ группы. */
@@ -174,10 +176,51 @@ export function createFun({
   }
 
   async function inspectChat(turn, prompt, { self = null } = {}) {
-    if (!parseChatInspect(prompt)) return null;
+    const asked = parseChatInspect(prompt);
+    if (!asked) return null;
     if (turn.dry) return say(turn, "Разобрала бы это как паспорт чата — репетиция, ничего не читаю.");
     if (!turn.inGroup) return say(turn, "Паспорт чата смотрят в самой группе: позовите меня там словами «Аи, изучи этот чат». Чужую группу из лички я не открываю.");
     if (!await canManage(turn)) return say(turn, "Изучение чата и список его администраторов доступны админу этого чата.");
+    if (asked.semantic) {
+      const settings = await chatSettings(turn.chatId);
+      if (!chatMemory || settings.log === false) return say(turn, "Память чата выключена: переписку для анализа не читаю и модели не передаю.");
+      const sample = await inspectLog(turn.chatId, turn.extra?.message_thread_id ?? null).catch(() => null);
+      if (!sample || sample.available === false || sample.limited) return say(turn, "Выборка недоступна или достигнут предел чтения: подробный разбор не запускаю. Это не отсутствие тем или решений.");
+      const raw = (Array.isArray(sample) ? sample : sample.rows ?? []).filter(row => Number.isSafeInteger(row.id) && row.id < Number(turn.message?.message_id) && typeof row.t === "string");
+      const rows = []; let budget = 0;
+      for (const row of raw.slice(-40).reverse()) {
+        const size = JSON.stringify({ id: row.id, text: row.t }).length;
+        if (budget + size + rows.length + 2 > 3500) break;
+        budget += size; rows.unshift(row);
+      }
+      if (!rows.length) return say(turn, "Нет доступных реплик для подробного разбора. Старую историю площадки я не скачиваю.");
+      const result = await analyze(turn, JSON.stringify(rows.map(row => ({ id: row.id, text: row.t })))).catch(() => null);
+      if (result?.blocked) return { ok: true, ignored: true, reason: "daily_cap" };
+      let report;
+      try {
+        const value = JSON.parse(String(result?.text ?? "").trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/u, "$1"));
+        const keys = ["topics", "proposals", "questions"];
+        if (!value || Object.keys(value).some(key => !keys.includes(key))) throw Error("shape");
+        let count = 0;
+        report = keys.map(key => {
+          if (!Array.isArray(value[key]) || value[key].length > 4) throw Error("shape");
+          const used = new Set();
+          return value[key].map(item => {
+            const row = rows.find(row => row.id === item?.id);
+            if (!row || !Number.isSafeInteger(item.id) || typeof item.quote !== "string" || !item.quote.trim() || item.quote.length > 180 || !row.t.includes(item.quote) || used.has(item.id) || ++count > 8) throw Error("source");
+            used.add(item.id);
+            const quote = item.quote.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu, " ");
+            return `• сообщение №${row.id}, ${safeName(row.n) || "участник"}: «${quote}»`;
+          });
+        });
+      } catch { return say(turn, "Разбор модели не удалось проверить по исходным репликам. Ничего не записала и решений не подтвердила; можно повторить или записать предложение ответом на исходное сообщение."); }
+      return say(turn, [
+        `Разбор доступной переписки: последние ${rows.length} реплик текущей темы из журнала за двое суток; тексты могут быть сокращены. Это не вся история.`,
+        ...["Темы", "Предложения (кандидаты)", "Вопросы (кандидаты)"].map((title, index) => `${title}:\n${report[index].join("\n") || "Надёжных фрагментов не выделено."}`),
+        "Рубрики выбрала модель: это интерпретация, не подтверждённые решения и не согласие участников. Цитаты проверены по источникам. Ничего не сохраняла в реестр.",
+        "Для записи ответьте на исходную реплику: «Аи, запиши это как предложение» или «Аи, запиши это как вопрос». Затем админ: «Аи, подтверди решение 1». Подтверждённое смотрят отдельно: «решения чата».",
+      ].join("\n\n"), { extra: { disable_web_page_preview: true } });
+    }
     const read = async (method, params) => {
       if (platform !== "telegram" || !has(method)) return null;
       try { return await api[method](params); } catch { return null; }
@@ -234,6 +277,7 @@ export function createFun({
     if (asked.show === "all") {
       return say(turn, [
         "Настройки этого чата:",
+        `• короткое продолжение без имени — ${current.followup ? "включено (одно, 90 секунд)" : "выключено"};`,
         `• ролевые действия — ${current.rp ? "включены" : "выключены"};`,
         `• гифки к действиям — ${current.gifs ? "да" : "нет"};`,
         current.tone && TONE_LABEL[current.tone] ? `• манера — ${TONE_LABEL[current.tone].replace(/:.*$/u, "")};` : "",
@@ -244,6 +288,7 @@ export function createFun({
       ].filter((line, index, all) => line !== "" || index === all.length - 2).join("\n"));
     }
     if (!(await canManage(turn))) return say(turn, "Настройки чата меняют его админы.");
+    if (turn.isPrivate && ("followup" in asked.patch)) return say(turn, "Продолжение без обращения настраивается в группе её админом. В личке я и так отвечаю без имени.");
     if (turn.isPrivate && ("welcome" in asked.patch)) return say(turn, "Приветствие — для групп. Скажите это в группе, где вы админ.");
     const saved = await saveChat(turn.chatId, asked.patch);
     return say(turn, saved ? asked.done : "Не запомнилось: хранилище не отвечает.");
