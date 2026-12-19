@@ -8,6 +8,13 @@
  */
 import { sleep } from "./timers.js";
 
+/** Internal storage scope only; never use it as the transport chat_id. */
+export function conversationId(chatId, threadId = null) {
+  if (threadId == null) return String(chatId);
+  if (!Number.isSafeInteger(threadId) || threadId < 1) throw new TypeError("Invalid conversation topic");
+  return `${chatId}:topic:${threadId}`;
+}
+
 export function createHeartStore({ db, now = () => Date.now() } = {}) {
   const has = db && typeof db.get === "function" && typeof db.run === "function";
 
@@ -197,36 +204,36 @@ export function createHeartStore({ db, now = () => Date.now() } = {}) {
     } catch { return false; }
   }
 
-  /** Conversation history: one row per (chat, user), bounded by the caller. */
-  async function load({ userId, chatId }) {
+  /** One row per (conversation scope, user); topic uses the existing TEXT chat_id. */
+  async function load({ userId, chatId, threadId = null }) {
     if (!has) return [];
     try {
       const row = await db.get(
         "SELECT messages FROM ai_memory WHERE chat_id = :chat AND user_id = :user",
-        { ":chat": String(chatId), ":user": String(userId) },
+        { ":chat": conversationId(chatId, threadId), ":user": String(userId) },
       );
       const parsed = row?.messages ? JSON.parse(row.messages) : [];
       return Array.isArray(parsed) ? parsed : [];
     } catch { return []; }
   }
 
-  async function save({ userId, chatId, messages }) {
+  async function save({ userId, chatId, threadId = null, messages }) {
     if (!has) return false;
     try {
       await db.run(
         "INSERT INTO ai_memory (chat_id, user_id, messages, updated_at) VALUES (:chat, :user, :messages, :at) ON CONFLICT(chat_id, user_id) DO UPDATE SET messages = :messages, updated_at = :at",
-        { ":chat": String(chatId), ":user": String(userId), ":messages": JSON.stringify(messages ?? []), ":at": now() },
+        { ":chat": conversationId(chatId, threadId), ":user": String(userId), ":messages": JSON.stringify(messages ?? []), ":at": now() },
       );
       return true;
     } catch { return false; }
   }
 
-  async function clear({ userId, chatId }) {
+  async function clear({ userId, chatId, threadId = null }) {
     if (!has) return false;
     try {
       await db.run(
         "DELETE FROM ai_memory WHERE chat_id = :chat AND user_id = :user",
-        { ":chat": String(chatId), ":user": String(userId) },
+        { ":chat": conversationId(chatId, threadId), ":user": String(userId) },
       );
       return true;
     } catch { return false; }

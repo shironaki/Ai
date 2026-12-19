@@ -455,10 +455,10 @@ export function createAiService({
     /** Endpoint the service talks to; /aidiag prints it. Not a secret. */
     providerBaseUrl: baseUrl,
 
-    async clearConversation({ userId, chatId }) {
+    async clearConversation({ userId, chatId, threadId = null }) {
       if (userId == null || chatId == null) return { ok: false, code: "invalid_request" };
       try {
-        const cleared = await clearHistory({ userId: String(userId), chatId: String(chatId) });
+        const cleared = await clearHistory({ userId: String(userId), chatId: String(chatId), ...(threadId != null ? { threadId } : {}) });
         return cleared === true || Number(cleared) > 0
           ? { ok: true, code: "history_cleared" }
           : { ok: false, code: "history_storage_unavailable" };
@@ -638,7 +638,7 @@ export function createAiService({
     },
 
     async generateReply({
-      userId, chatId, prompt, role = "Пользователь", verifiedContext = "", ctx = {},
+      userId, chatId, threadId = null, prompt, role = "Пользователь", verifiedContext = "", ctx = {},
       apiKey: explicitKey = null, model: modelOverride = null,
       // «Ты уверена?» — перепроверка другой моделью: названная (коротким именем) спрашивается последней.
       avoidModel = "",
@@ -697,7 +697,7 @@ export function createAiService({
       if (!stateless && claimRequest && !await claimRequest({ userId, chatId })) {
         return { ok: false, code: "rate_limited", text: "Слишком много запросов подряд." };
       }
-      const history = stateless ? [] : await loadHistory({ userId: String(userId), chatId: String(chatId) });
+      const history = stateless ? [] : await loadHistory({ userId: String(userId), chatId: String(chatId), ...(threadId != null ? { threadId } : {}) });
       const fullHistory = Array.isArray(history)
         ? history.filter((item) => ["user", "assistant"].includes(item?.role) && typeof item?.content === "string")
           .slice(-MAX_HISTORY_MESSAGES)
@@ -896,7 +896,7 @@ export function createAiService({
         const updatedHistory = [...fullHistory, { role: "user", content: userText }, { role: "assistant", content: answer }]
           .slice(-MAX_HISTORY_MESSAGES);
         try {
-          if (!stateless) await saveHistory({ userId: String(userId), chatId: String(chatId), messages: updatedHistory });
+          if (!stateless) await saveHistory({ userId: String(userId), chatId: String(chatId), ...(threadId != null ? { threadId } : {}), messages: updatedHistory });
         } catch {
           // The answer remains useful if optional history storage is not available.
         }

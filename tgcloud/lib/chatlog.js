@@ -34,26 +34,26 @@ export function createChatLog({ store, now = () => Date.now() } = {}) {
   const usable = () => Boolean(store?.available) && typeof store.tail === "function";
 
   /** Записать реплику группы. Команды, пустое и ботов сюда не приносят. */
-  async function note(chatId, { id, userId, name, text, at = now() } = {}) {
+  async function note(chatId, { id, userId, name, text, threadId = null, at = now() } = {}) {
     const body = String(text ?? "").replace(/\s+/gu, " ").trim();
     if (!usable() || chatId == null || id == null || !body || body.startsWith("/")) return false;
-    return store.set(`${PREFIX(chatId)}${pad(id)}`, { u: String(userId ?? ""), n: String(name ?? "").slice(0, 40), t: body.length > MAX_TEXT ? `${body.slice(0, MAX_TEXT).trimEnd()}…` : body, at }).catch(() => false);
+    return store.set(`${PREFIX(chatId)}${pad(id)}`, { u: String(userId ?? ""), n: String(name ?? "").slice(0, 40), t: body.length > MAX_TEXT ? `${body.slice(0, MAX_TEXT).trimEnd()}…` : body, at, ...(threadId != null ? { thread: threadId } : {}) }).catch(() => false);
   }
 
-  /** Последние реплики чата по порядку: `[{ id, u, n, t, at }]`. */
-  async function recent(chatId, limit = 200) {
+  /** Последние реплики текущей темы в доступном хвосте группы; legacy — без темы. */
+  async function recent(chatId, limit = 200, { threadId = null } = {}) {
     if (!usable()) return [];
     const rows = await store.tail(PREFIX(chatId), limit).catch(() => null);
     const fresh = now() - LOG_TTL_MS;
-    return (rows ?? []).map(row => ({ id: Number(row.key.slice(PREFIX(chatId).length)), ...row.value })).filter(row => row.t && Number(row.at) > fresh);
+    return (rows ?? []).map(row => ({ id: Number(row.key.slice(PREFIX(chatId).length)), ...row.value })).filter(row => row.t && Number(row.at) > fresh && (row.thread ?? null) === threadId);
   }
 
   /**
    * Что было после последней реплики человека (не считая той, которой он
    * спрашивает). Не писал вовсе — всё, что помнится.
    */
-  async function missedBy(chatId, userId, { askId = null, limit = 200 } = {}) {
-    const rows = (await recent(chatId, limit)).filter(row => askId == null || row.id < Number(askId));
+  async function missedBy(chatId, userId, { askId = null, limit = 200, threadId = null } = {}) {
+    const rows = (await recent(chatId, limit, { threadId })).filter(row => askId == null || row.id < Number(askId));
     let last = -1;
     for (let index = rows.length - 1; index >= 0; index -= 1) if (rows[index].u === String(userId)) { last = index; break; }
     const missed = rows.slice(last + 1).filter(row => row.u !== String(userId));

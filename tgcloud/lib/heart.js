@@ -3,7 +3,7 @@ import { AI_API_KEY, OWNER_TG_ID as OWNER_FROM_SECRET, AI_EXTRA_KEYS, HANDOFF_KE
 import { createAiService, DEFAULT_AI_BASE_URL, describeProviderFailure } from "./ai-service.js";
 import { buildCharacterProfile, promptTier } from "./ai-character.js";
 import { createDialoguePolicy, stageOf, STAGES } from "./dialogue-policy.js";
-import { createHeartStore } from "./store.js";
+import { createHeartStore, conversationId } from "./store.js";
 import { createAbilities, matchPhrase, BUS_PREFIX } from "./abilities.js";
 import { createDoor, sealHandoff, openHandoff, handoffKey } from "./bridge.js";
 import { createEvents } from "./events.js";
@@ -142,10 +142,11 @@ export function rightsFrames(facts = null) {
  * С 0.21.0 сердце говорит о новой сборке само — первым же сообщением; с 0.22.0
  * — сразу после публикации, не дожидаясь, пока ей кто-нибудь напишет.
  */
-export const BUILD = "0.76.28";
+export const BUILD = "0.76.29";
 
 /** Что изменилось в этой сборке — словами для владельца, не списком коммитов. */
 export const RELEASE_NOTES = Object.freeze([
+  "0.76.29 — разделила обычный разговор по темам Telegram-форума: история, недавние ответы, фон, пропущенное и решения соседней темы не подставляются в текущую. Паспорт и итоги читают свою тему, права и настройки остаются общими для группы. Старые записи без темы сохраняю, но не разношу по темам догадками. Схема и формат копий прежние. Могу объяснить, почему Луна видна днём",
   "0.76.28 — три связанных улучшения разговора: в доступной переписке подбираю фрагменты по текущему вопросу, а не только начала длинных сообщений; ищу подтверждённые решения чата по теме без модели и учитываю относящиеся записи при ответе на сообщение. В паспорте чата показываю явные решения, вопросы и предложения. Это не полная история и не автоматическое согласие всех. Добавила знания о каплях на холодном стакане и эхе",
   "0.76.27 — исправила тест, который останавливал публикацию на телефоне: строгие права превращали тестовую общую папку в закрытую. Теперь проверка задаёт нужные права явно и отдельно повторяется при строгой настройке. Защиту копий не ослабляла, тесты отключать не предлагаю. Могу объяснить, почему металл кажется холоднее дерева той же температуры",
   "0.76.26 — исправила историю разговора в ВК: локальному файлу не хватало таблицы переписки, хотя факты сохранялись. Теперь доступная история переживает перезапуск и разделена по человеку и чату. Включила её в зашифрованные копии нового формата; старые архивы читаю. Уточнила знания о солёности моря, молнии и давлении в горах",
@@ -665,8 +666,8 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
 
   const fun = createFun({
     api, store, sources, policy, personal, pulse, random, now, owner, has, name: NAME,
-    inspectDiscussion: chatId => chatbook.discussionOverview(chatId),
-    inspectLog: chatId => chatlog.recent(chatId, 200), chatMemory: CHAT_MEMORY, platform: PLATFORM,
+    inspectDiscussion: (chatId, threadId) => chatbook.discussionOverview(chatId, threadId),
+    inspectLog: (chatId, threadId) => chatlog.recent(chatId, 200, { threadId }), chatMemory: CHAT_MEMORY, platform: PLATFORM,
     book: PHRASES ? book : null, bond: PHRASES ? bond : null,
     voice: (turn, text) => voiced(turn, text),
     likes: (turn) => likesGifs(turn),
@@ -1273,7 +1274,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
         : `Вы говорили, что пишете мне и в ВК${linked.vk ? ` — страница ${linked.vk}` : ""}. Второй раз не спрашиваю.`)
       : "";
     if (!turn.dry) {
-      const history = await store.memory.load({ userId: turn.actorId, chatId: turn.chatId }).catch(() => []);
+      const history = await store.memory.load({ userId: turn.actorId, chatId: turn.chatId, threadId: turn.extra?.message_thread_id }).catch(() => []);
       if (Array.isArray(history) && history.some(item => item?.role === "user" && typeof item.content === "string" && item.content.trim())) {
         return say(turn, ["Я здесь. Продолжим.", linkLine, "Если нужен список умений — спросите «что ты умеешь»."].filter(Boolean).join("\n"));
       }
@@ -1759,7 +1760,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
 
   /** «Почему ты так ответила»: из записи о прошлом ответе, а не догадкой модели. */
   async function whyAnswer(turn) {
-    const trace = await store.get(`heart:trace:${turn.chatId}:${turn.actorId}`).catch(() => null);
+    const trace = await store.get(`heart:trace:${conversationId(turn.chatId, turn.extra?.message_thread_id)}:${turn.actorId}`).catch(() => null);
     if (!trace?.at) return say(turn, "О прошлом ответе у меня нет записи: либо его не было, либо я отвечала по правилу, без модели.");
     const used = [];
     if (trace.facts) used.push(`${trace.facts} ${plural(trace.facts, "запись", "записи", "записей")} о ${you(turn, "вас", "тебе")}`);
@@ -2165,7 +2166,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
       if (item.text === "summary") {
         // Чат перестали запоминать или день был пустой — молчит: «итогов нет» каждый вечер никому не нужно.
         if (!CHAT_MEMORY || (await fun.chatSettings(item.chatId)).log === false) return null;
-        const sum = await daySumOf(item.chatId, zone, { keep: true });
+        const sum = await daySumOf(item.chatId, zone, { keep: true, threadId: item.threadId ?? null });
         return sum.text || null;
       }
       return { text: await fun.questionFor(item.chatId, { day: today }), extra: { reply_markup: MORE_QUESTION } };
@@ -3446,9 +3447,9 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
   /** Сказанное из словаря остаётся в переписке: модель потом видит, о чём шла речь. */
   async function keepThread(turn, prompt, answer) {
     try {
-      const history = await store.memory.load({ userId: turn.actorId, chatId: turn.chatId });
+      const history = await store.memory.load({ userId: turn.actorId, chatId: turn.chatId, threadId: turn.extra?.message_thread_id });
       const messages = [...(Array.isArray(history) ? history : []), { role: "user", content: String(prompt).slice(0, 400) }, { role: "assistant", content: String(answer).slice(0, 600) }].slice(-12);
-      await store.memory.save({ userId: turn.actorId, chatId: turn.chatId, messages });
+      await store.memory.save({ userId: turn.actorId, chatId: turn.chatId, threadId: turn.extra?.message_thread_id, messages });
     } catch { /* нить подождёт */ }
   }
 
@@ -5139,7 +5140,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
       return say(turn, asked.on ? "Хорошо, запоминаю последние сообщения — на двое суток, чтобы пересказать пропущенное." : "Хорошо. Чат больше не запоминаю, а что помнила — стёрла.");
     }
     if ((await fun.chatSettings(turn.chatId)).log === false) return say(turn, "Этот чат я не запоминаю: так решили админы. Включить — «Аи, запоминай чат».");
-    const { rows } = await chatlog.missedBy(turn.chatId, turn.actorId, { askId: turn.message?.message_id });
+    const { rows } = await chatlog.missedBy(turn.chatId, turn.actorId, { askId: turn.message?.message_id, threadId: turn.extra?.message_thread_id ?? null });
     if (!rows.length) return say(turn, "Ничего: после вашего последнего сообщения тут было тихо. Или я ещё не успела ничего запомнить.");
     if (rows.length <= 3) return say(turn, `Немного:\n${rows.map(row => `• ${row.n || "кто-то"}: ${row.t}`).join("\n")}`);
     await typing(turn);
@@ -5362,7 +5363,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
   const SURE_FRESH_MS = 15 * 60_000;
   async function sureWords(turn, prompt, message) {
     if (!parseSure(prompt)) return null;
-    const traceKey = `heart:trace:${turn.chatId}:${turn.actorId}`;
+    const traceKey = `heart:trace:${conversationId(turn.chatId, turn.extra?.message_thread_id)}:${turn.actorId}`;
     const trace = await store.get(traceKey).catch(() => null);
     const fresh = trace?.at && now() - Number(trace.at) < SURE_FRESH_MS;
     const quoted = turn.replyToMe ? String(message?.reply_to_message?.text ?? "").replace(/\s+/gu, " ").trim().slice(0, 900) : "";
@@ -5400,7 +5401,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
     if (!CHAT_MEMORY || !turn.inGroup || !parseJudge(prompt)) return null;
     if (turn.dry) return say(turn, "Разобрала бы это как просьбу рассудить спор — репетиция, ничего не читаю.");
     if ((await fun.chatSettings(turn.chatId)).log === false) return null;
-    const rows = (await chatlog.recent(turn.chatId, JUDGE_ROWS))
+    const rows = (await chatlog.recent(turn.chatId, JUDGE_ROWS, { threadId: turn.extra?.message_thread_id ?? null }))
       .filter(row => Number(row.at) > now() - JUDGE_WINDOW_MS && (turn.message?.message_id == null || row.id < Number(turn.message.message_id)));
     // Спор — это хотя бы двое и хотя бы четыре реплики: иначе судить нечего.
     if (rows.length < 4 || new Set(rows.map(row => row.u)).size < 2) return say(turn, "Спора я не вижу: за последние полчаса тут почти ничего не сказано. Ответьте словами «кто прав?» на сообщение, о котором речь, — или расскажите, в чём спор.");
@@ -5416,19 +5417,19 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
   }
 
   // ── итоги дня в группе ───────────────────────────────────────────────────
-  const DAYSUM_KEY = (chatId) => `heart:daysum:${chatId}`;
+  const DAYSUM_KEY = (chatId, threadId = null) => `heart:daysum:${conversationId(chatId, threadId)}`;
   /**
    * Итоги дня по памяти чата: за сегодня (с полуночи по часам `zone`) или за
    * вчера. `keep` — запомнить счёт дня: завтрашние итоги сравнят с ним.
    */
-  async function daySumOf(chatId, zone, { yesterday = false, keep = false } = {}) {
-    const rows = await chatlog.recent(chatId, DAYSUM_ROWS);
+  async function daySumOf(chatId, zone, { yesterday = false, keep = false, threadId = null } = {}) {
+    const rows = await chatlog.recent(chatId, DAYSUM_ROWS, { threadId });
     const startOf = (at) => { const parts = localParts(at, zone); return { at: zonedEpoch({ y: parts.y, m: parts.m, d: parts.d }, zone), mark: `${parts.y}-${String(parts.m).padStart(2, "0")}-${String(parts.d).padStart(2, "0")}` }; };
     const today = startOf(now());
     const day = yesterday ? startOf(today.at - 3_600_000) : today;
     const till = yesterday ? today.at : now() + 1;
     const prior = startOf(day.at - 3_600_000);
-    const saved = await store.get(DAYSUM_KEY(chatId)).catch(() => null);
+    const saved = await store.get(DAYSUM_KEY(chatId, threadId)).catch(() => null);
     const capped = rows.length >= DAYSUM_ROWS && Number(rows[0]?.at) >= day.at;
     const sum = daySummary(rows, {
       from: day.at, till, plural, capped,
@@ -5436,7 +5437,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
       label: `Итоги дня, ${day.mark.slice(8, 10)}.${day.mark.slice(5, 7)}`,
       before: saved?.day === prior.mark ? Number(saved.count) : null,
     });
-    if (keep && sum.count && !capped) await store.set(DAYSUM_KEY(chatId), { day: day.mark, count: sum.count, at: now() }).catch(() => false);
+    if (keep && sum.count && !capped) await store.set(DAYSUM_KEY(chatId, threadId), { day: day.mark, count: sum.count, at: now() }).catch(() => false);
     return sum;
   }
 
@@ -5464,7 +5465,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
       return say(turn, `Хорошо: итоги дня — каждый день в ${clockText}, в этом чате: сколько написали и кто был активнее. Считаю сообщения с текстом; стикеры и картинки без подписи — нет. Отменить — «${NAME}, не подводи итоги дня».`);
     }
     if (settings.log === false) return say(turn, `Этот чат я не запоминаю: так решили админы, и считать мне нечего. Включить — «${NAME}, запоминай чат».`);
-    const sum = await daySumOf(turn.chatId, zoneOf(turn), { yesterday: asked.yesterday });
+    const sum = await daySumOf(turn.chatId, zoneOf(turn), { yesterday: asked.yesterday, threadId: turn.extra?.message_thread_id ?? null });
     if (!sum.text) return say(turn, asked.yesterday ? "За вчера считать нечего: либо было тихо, либо я ещё не запоминала этот чат." : "Сегодня здесь пока тихо: считать нечего.");
     pulse.bump("ruled");
     return say(turn, sum.text);
@@ -6662,7 +6663,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
       store.remove(ASKED_NAME_KEY(actorId)).catch(() => false),
       store.remove(CARE_KEY(actorId)).catch(() => false),
       store.remove(SELFNOTE_KEY(actorId)).catch(() => false),
-      store.remove(`heart:trace:${turn.chatId}:${actorId}`).catch(() => false),
+      store.remove(`heart:trace:${conversationId(turn.chatId, turn.extra?.message_thread_id)}:${actorId}`).catch(() => false),
       store.remove(`heart:wipe:${actorId}`).catch(() => false),
       store.remove(CARDS_KEY(actorId)).catch(() => false),
       store.remove(CARDS_ASK_KEY(actorId)).catch(() => false),
@@ -6801,9 +6802,9 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
       if (replied) lines.push("Явный ответ конкретному сообщению важнее недавней общей темы: продолжай именно его; если связь непонятна — уточни, не подменяй вопрос соседним разговором.");
       const tone = TONE_LINE[(await fun.chatSettings(turn.chatId).catch(() => ({}))).tone];
       if (tone) lines.push(tone);
-      const agenda = await chatbook.discussionContext(turn.chatId, `${prompt} ${quoted}`, { relevantOnly: Boolean(replied) }).catch(() => "");
+      const agenda = await chatbook.discussionContext(turn.chatId, `${prompt} ${quoted}`, { relevantOnly: Boolean(replied), threadId: turn.extra?.message_thread_id ?? null }).catch(() => "");
       if (agenda) lines.push(agenda);
-      const saved = await store.get(`heart:thread:${turn.chatId}`).catch(() => null);
+      const saved = await store.get(`heart:thread:${conversationId(turn.chatId, turn.extra?.message_thread_id)}`).catch(() => null);
       // Свои реплики человек видит в личной истории; здесь — чужие, чтобы
       // «а посвежее?» после ответа другому участнику было понятно.
       const items = (replied ? [] : Array.isArray(saved?.items) ? saved.items : []).filter(item => String(item.uid) !== String(turn.actorId) && now() - Number(item.at) < 6 * 3600_000).slice(-3);
@@ -6879,7 +6880,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
   async function noteDeeds(turn, prompt) {
     const { actorId } = turn;
     const lastTrace = async () => {
-      turn.trace ??= await store.get(`heart:trace:${turn.chatId}:${actorId}`).catch(() => null);
+      turn.trace ??= await store.get(`heart:trace:${conversationId(turn.chatId, turn.extra?.message_thread_id)}:${actorId}`).catch(() => null);
       return turn.trace?.at && now() - turn.trace.at < 30 * 60_000 ? turn.trace : null;
     };
     // Настроение этого ответа — то, что было до поступка: «прости» слышит ещё обиженная, а
@@ -6925,7 +6926,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
       // «Хорошо» в ответ на её вопрос — это ответ, а не «принято»: если её
       // последняя реплика кончалась вопросом, разговор продолжает модель.
       if (!laugh) {
-        const history = await store.memory.load({ userId: actorId, chatId: turn.chatId }).catch(() => []);
+        const history = await store.memory.load({ userId: actorId, chatId: turn.chatId, threadId: turn.extra?.message_thread_id }).catch(() => []);
         const mine = [...(Array.isArray(history) ? history : [])].reverse().find(item => item?.role === "assistant");
         if (/\?[\s»")]*$/u.test(String(mine?.content ?? "").trim())) return null;
       }
@@ -7146,13 +7147,13 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
     }
     await noteStamina(turn, answer);
     if (answer.switched) await noteSwitch(answer, short);
-    await store.set(`heart:trace:${turn.chatId}:${turn.actorId}`, {
+    await store.set(`heart:trace:${conversationId(turn.chatId, turn.extra?.message_thread_id)}:${turn.actorId}`, {
       at: now(), q: prompt.slice(0, 160), model: short, tier: answer.tier,
       facts, lessons: context.lessons ?? [], thread: Boolean(context.thread), reply: Boolean(context.reply),
       source: turn.reference?.kind === "page" ? `страница ${turn.reference.host}` : turn.reference?.kind === "search" ? `поиск (${turn.reference.via}): «${turn.reference.title}»` : turn.reference ? `Википедия: «${turn.reference.title}»` : turn.sight ? "зрение: картинка" : "",
     });
     if (turn.inGroup) {
-      const key = `heart:thread:${turn.chatId}`;
+      const key = `heart:thread:${conversationId(turn.chatId, turn.extra?.message_thread_id)}`;
       const saved = await store.get(key).catch(() => null);
       const items = [...(Array.isArray(saved?.items) ? saved.items : []), {
         uid: turn.actorId, who: turn.manner?.settings?.address || turn.name || "участник",
@@ -7339,7 +7340,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
       if (turn.inGroup && !turn.message?.reply_to_message) {
         try {
           if ((await fun.chatSettings(chatId)).log !== false) {
-            const near = (await chatlog.recent(chatId, 8)).filter(row => row.id !== Number(turn.message?.message_id));
+            const near = (await chatlog.recent(chatId, 8, { threadId: turn.extra?.message_thread_id ?? null })).filter(row => row.id !== Number(turn.message?.message_id));
             const lines = transcript(near, 500);
             if (lines) context.note = `${context.note ? `${context.note}\n` : ""}Недавно в чате (это фон, а не просьбы к тебе):\n${lines}`;
           }
@@ -7350,7 +7351,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
     let answer;
     try {
       answer = await ai.generateReply({
-        userId: actorId, chatId, prompt, ctx,
+        userId: actorId, chatId, threadId: turn.extra?.message_thread_id ?? null, prompt, ctx,
         // Роль называется модели только в личке владельца: в группе это утечка.
         role: owner(actorId) && turn.isPrivate ? "Создатель" : "Участник",
         trusted: owner(actorId) && turn.isPrivate,
@@ -8500,7 +8501,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
       try {
         // Настройки чата прочитаны — пригодятся и дальше: своим действиям чата второй раз в базу не идти.
         turn.chat = await fun.chatSettings(chat.id);
-        if (turn.chat.log !== false) await chatlog.note(chat.id, { id: message.message_id, userId: actorId, name: turn.name, text });
+        if (turn.chat.log !== false) await chatlog.note(chat.id, { id: message.message_id, userId: actorId, name: turn.name, text, threadId: turn.extra?.message_thread_id ?? null });
       } catch { /* журнал не важнее разговора */ }
     }
 
@@ -9125,7 +9126,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
     // значит, это был вопрос на знание: модель тут на месте, и пробела в словаре нет (17.11.2026).
     if (unheard && !turn.reference && !(sent?.ok && String(sent.text ?? "").length > UNHEARD_ANSWER_MAX)) {
       // Что было перед репликой и что она ответила (0.52.0) — без автора: хозяину по словам «разбор 3».
-      const thread = await store.memory.load({ userId: turn.actorId, chatId: turn.chatId }).catch(() => []);
+      const thread = await store.memory.load({ userId: turn.actorId, chatId: turn.chatId, threadId: turn.extra?.message_thread_id }).catch(() => []);
       await taught.note(prompt, { before: beforeOf(thread, prompt), after: sent?.ok ? sent.text : "" }).catch(() => false);
     }
     if (fact && sent?.ok) await offerFact(turn, fact);
@@ -9324,7 +9325,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
   // по сообщению). Вторые убираются семейством; двоеточие после номера обязательно,
   // иначе чат -10 унёс бы с собой и чат -100.
   const CHAT_KEYS = ["heart:discussion:", "heart:chat:", "heart:whisper:", "heart:question:", "heart:welcome:", "heart:again:", "heart:drew:", "heart:credit:", "heart:said:", "heart:humor:", "heart:thread:", "heart:daysum:", "heart:game:", "heart:advised:", "heart:factseen:", "heart:scene:", "heart:tired:told:"];
-  const CHAT_FAMILIES = [LOG_PREFIX, "heart:trace:", "heart:quiet:", PARTY_PREFIX, "heart:riddle:", "heart:knows:", "heart:portrait:"];
+  const CHAT_FAMILIES = ["heart:discussion:", "heart:thread:", "heart:daysum:", LOG_PREFIX, "heart:trace:", "heart:quiet:", PARTY_PREFIX, "heart:riddle:", "heart:knows:", "heart:portrait:"];
   async function forgetChat(chatId) {
     for (const prefix of CHAT_KEYS) await store.remove(`${prefix}${chatId}`).catch(() => false);
     // Отрицательный срок — «всё, что есть», включая записанное в эту же секунду.

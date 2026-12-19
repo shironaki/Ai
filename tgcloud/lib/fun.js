@@ -189,7 +189,7 @@ export function createFun({
     ]);
     // Данные выводятся как текст, не отправляются модели и не исполняются как указания.
     const clean = value => String(value ?? "").replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu, " ").replace(/\s+/gu, " ").trim();
-    const lines = ["Паспорт чата", `Название: ${clean(info?.title || turn.message?.chat?.title).slice(0, 120) || "не удалось получить"}.`];
+    const lines = ["Паспорт чата", ...(turn.extra?.message_thread_id != null ? ["Область записей: текущая тема форума. Права и настройки относятся ко всей группе."] : []), `Название: ${clean(info?.title || turn.message?.chat?.title).slice(0, 120) || "не удалось получить"}.`];
     if (info?.description) lines.push(`Описание, заданное чатом: ${clean(info.description).slice(0, 240)}`);
     lines.push(`Участников по данным площадки: ${Number.isSafeInteger(count) && count > 0 ? count : "не удалось получить"}.`);
     const names = Array.isArray(admins) ? admins.map(item => clean(item?.user?.first_name).slice(0, 40)).filter(Boolean) : [];
@@ -200,7 +200,7 @@ export function createFun({
     const settings = await chatSettings(turn.chatId);
     const logging = chatMemory && settings.log !== false;
     lines.push(`Память чата: ${logging ? "включена, последние двое суток, тексты сокращены" : "выключена"}.`);
-    const rows = logging ? await inspectLog(turn.chatId).catch(() => []) : [];
+    const rows = logging ? await inspectLog(turn.chatId, turn.extra?.message_thread_id ?? null).catch(() => []) : [];
     const available = (Array.isArray(rows) ? rows : []).filter(row => row.id !== Number(turn.message?.message_id));
     if (available.length) {
       const times = available.map(row => Number(row.at)).filter(value => Number.isFinite(value) && value >= 0 && value <= now());
@@ -208,7 +208,7 @@ export function createFun({
       lines.push(`Доступная выборка: ${available.length} сообщений${times.length ? `, с ${new Date(Math.min(...times)).toISOString()} по ${new Date(Math.max(...times)).toISOString()}` : ""}.`);
       lines.push(`Имена в доступной выборке (не полный список участников): ${people.slice(0, 10).join(", ") || "неизвестны"}.`);
     } else lines.push("Сохранённых сообщений для анализа сейчас нет. Это не значит, что чат раньше молчал.");
-    const discussion = await inspectDiscussion(turn.chatId).catch(() => "Реестр обсуждения: не удалось прочитать записи.");
+    const discussion = await inspectDiscussion(turn.chatId, turn.extra?.message_thread_id ?? null).catch(() => "Реестр обсуждения: не удалось прочитать записи.");
     if (discussion) lines.push(discussion);
     if (platform === "vk") lines.push("ВК: сведения о правах, числе участников и администраторах через нынешний транспорт недоступны.");
     lines.push("Полного списка всех участников у меня нет. Старую историю до доступной выборки я не скачиваю. Канал и его обсуждение — разные чаты. Личную память сюда не переношу.");
