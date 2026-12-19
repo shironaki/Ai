@@ -110,6 +110,65 @@ export function createHeartStore({ db, now = () => Date.now() } = {}) {
     } catch { return null; }
   }
 
+  /** Stable descending keyset page, raw JSON; null means failure, never empty success. */
+  async function scan(prefix, { before = null, limit = 128 } = {}) {
+    if (!has || typeof db.all !== "function") return null;
+    const size = Math.max(1, Math.min(1000, Math.round(Number(limit) || 128)));
+    try {
+      const rows = await db.all(`SELECT key,value FROM kv_state WHERE key LIKE :prefix${before == null ? "" : " AND key < :cursor"} ORDER BY key DESC LIMIT ${size}`,
+        { ":prefix": `${prefix}%`, ...(before == null ? {} : { ":cursor": String(before) }) });
+      if (!Array.isArray(rows) || rows.length > size) return null;
+      let previous = before;
+      for (const row of rows) {
+        if (typeof row?.key !== "string" || !row.key.startsWith(prefix) || previous != null && row.key >= previous || typeof row.value !== "string") return null;
+        previous = row.key;
+      }
+      return rows.map(row => ({ key: row.key, value: row.value }));
+    } catch { return null; }
+  }
+
+  /** Remove this person's conversational KV residue, not collective decisions/quotes. */
+  async function eraseContext(userId) {
+    const user = String(userId);
+    if (!has || !/^-?\d+$/u.test(user)) return false;
+    let complete = true;
+    for (const family of ["heart:trace:", "heart:thread:", "heart:log:"]) {
+      let before = null, exhausted = false;
+      for (let page = 0; page < 64; page++) {
+        const rows = await scan(family, { before });
+        if (!rows) { complete = false; break; }
+        for (const row of rows) {
+          let erase = family === "heart:trace:" && row.key.endsWith(`:${user}`);
+          if (family !== "heart:trace:") {
+            let value;
+            try { value = JSON.parse(row.value); } catch { complete = false; continue; }
+            if (family === "heart:log:") {
+              if (!value || typeof value.u !== "string") { complete = false; continue; }
+              erase = value.u === user;
+            } else {
+              if (!Array.isArray(value?.items) || value.items.some(item => item?.uid == null)) { complete = false; continue; }
+              if (value.items.some(item => String(item.uid) === user)) {
+                const ok = await update(row.key, current => Array.isArray(current?.items)
+                  ? { ...current, items: current.items.filter(item => String(item?.uid) !== user) } : null, { strict: true, tries: 3 });
+                if (!ok) complete = false;
+              }
+            }
+          }
+          if (erase) {
+            try {
+              await db.run("DELETE FROM kv_state WHERE key = :key AND value = :before", { ":key": row.key, ":before": row.value });
+              if ((await db.get("SELECT value FROM kv_state WHERE key = :key", { ":key": row.key }))?.value != null) complete = false;
+            } catch { complete = false; }
+          }
+        }
+        if (rows.length < 128) { exhausted = true; break; }
+        before = rows.at(-1).key;
+      }
+      if (!exhausted) complete = false;
+    }
+    return complete;
+  }
+
   // Optimistic write: the caller read `before`, and only that exact value is
   // replaced. A lost race returns false instead of overwriting a newer state.
   async function compareSet(key, before, next) {
@@ -265,7 +324,7 @@ export function createHeartStore({ db, now = () => Date.now() } = {}) {
 
   return Object.freeze({
     available: has,
-    dump, tail,
+    dump, tail, scan, eraseContext,
     probe,
     get, getChecked, set, setIfAbsent, compareSet, compareSetGuarded, update, remove, sweep,
     memory: Object.freeze({ load, save, clear, clearUser }),

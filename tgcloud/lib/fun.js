@@ -200,14 +200,16 @@ export function createFun({
     const settings = await chatSettings(turn.chatId);
     const logging = chatMemory && settings.log !== false;
     lines.push(`Память чата: ${logging ? "включена, последние двое суток, тексты сокращены" : "выключена"}.`);
-    const rows = logging ? await inspectLog(turn.chatId, turn.extra?.message_thread_id ?? null).catch(() => []) : [];
-    const available = (Array.isArray(rows) ? rows : []).filter(row => row.id !== Number(turn.message?.message_id));
+    const rows = logging ? await inspectLog(turn.chatId, turn.extra?.message_thread_id ?? null).catch(() => ({ rows: [], available: false })) : [];
+    if (rows?.available === false) lines.push("Не удалось прочитать выборку журнала; отсутствие истории не подтверждаю.");
+    if (rows?.limited) lines.push("Достигнут предел просмотра журнала, выборка темы может быть неполной.");
+    const available = (Array.isArray(rows) ? rows : Array.isArray(rows?.rows) ? rows.rows : []).filter(row => row.id !== Number(turn.message?.message_id));
     if (available.length) {
       const times = available.map(row => Number(row.at)).filter(value => Number.isFinite(value) && value >= 0 && value <= now());
       const people = [...new Set(available.map(row => clean(row.n).slice(0, 40)).filter(Boolean))];
       lines.push(`Доступная выборка: ${available.length} сообщений${times.length ? `, с ${new Date(Math.min(...times)).toISOString()} по ${new Date(Math.max(...times)).toISOString()}` : ""}.`);
       lines.push(`Имена в доступной выборке (не полный список участников): ${people.slice(0, 10).join(", ") || "неизвестны"}.`);
-    } else lines.push("Сохранённых сообщений для анализа сейчас нет. Это не значит, что чат раньше молчал.");
+    } else if (rows?.available !== false && !rows?.limited) lines.push("Сохранённых сообщений для анализа сейчас нет. Это не значит, что чат раньше молчал.");
     const discussion = await inspectDiscussion(turn.chatId, turn.extra?.message_thread_id ?? null).catch(() => "Реестр обсуждения: не удалось прочитать записи.");
     if (discussion) lines.push(discussion);
     if (platform === "vk") lines.push("ВК: сведения о правах, числе участников и администраторах через нынешний транспорт недоступны.");

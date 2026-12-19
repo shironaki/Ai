@@ -13,6 +13,8 @@
  * Старые записи лежат в первом ключе и потому считаются личными: это
  * безопасная сторона ошибки.
  */
+import { contextTerms, contextScore } from "./sources.js";
+
 const LIMIT = 40;
 const PRIVATE_KEY = userId => `heart:facts:${userId}`;
 const PUBLIC_KEY = userId => `heart:facts:public:${userId}`;
@@ -21,7 +23,7 @@ const PUBLIC_KEY = userId => `heart:facts:public:${userId}`;
 export function cleanFact(value) {
   const text = String(value ?? "").replace(/\s+/gu, " ").trim();
   if (!text) return "";
-  return text.slice(0, 200);
+  return text;
 }
 
 export function createMemory({ store, now = () => Date.now() } = {}) {
@@ -57,14 +59,30 @@ export function createMemory({ store, now = () => Date.now() } = {}) {
   async function add(userId, value, { inGroup = false } = {}) {
     const text = cleanFact(value);
     if (!text) return { ok: false, code: "empty" };
+    if (text.length > 200) return { ok: false, code: "too_long" };
     const known = await visible(userId, { inGroup: false });
     if (known.some(item => item.text.toLowerCase() === text.toLowerCase())) {
       return { ok: true, text, duplicate: true, count: known.length };
     }
     const key = inGroup ? PUBLIC_KEY(userId) : PRIVATE_KEY(userId);
-    const next = [...await read(key), text].slice(-LIMIT);
-    if (!await write(key, next)) return { ok: false, code: "storage_unavailable" };
-    return { ok: true, text, duplicate: false, count: known.length + 1 };
+    let outcome = "storage_unavailable";
+    const saved = typeof store.update === "function" && await store.update(key, value => {
+      if (value != null && (!Array.isArray(value.items) || value.items.some(item => typeof item !== "string" || !item.trim()))) return null;
+      const items = value?.items ?? [];
+      if (items.some(item => item.toLowerCase() === text.toLowerCase())) { outcome = "duplicate"; return value; }
+      if (items.length >= LIMIT) { outcome = "full"; return null; }
+      outcome = "added";
+      return { items: [...items, text], updatedAt: now() };
+    }, { strict: true });
+    if (!saved) return { ok: false, code: outcome === "full" ? "full" : "storage_unavailable" };
+    return { ok: true, text, duplicate: outcome === "duplicate", count: (await visible(userId, { inGroup: false })).length };
+  }
+
+  /** At most ten explicit facts; lexical matches precede recent fallback. */
+  async function recall(userId, prompt, place = {}) {
+    const terms = contextTerms(prompt), items = await list(userId, place);
+    return items.map((text, index) => ({ text, index, score: contextScore(text, terms) }))
+      .sort((a, b) => b.score - a.score || b.index - a.index).slice(0, 10).map(item => item.text);
   }
 
   async function removeWhere(userId, place, pick) {
@@ -75,11 +93,15 @@ export function createMemory({ store, now = () => Date.now() } = {}) {
     }
     const target = items[position];
     const key = target.shared ? PUBLIC_KEY(userId) : PRIVATE_KEY(userId);
-    const rest = await read(key);
-    const at = rest.indexOf(target.text);
-    if (at >= 0) rest.splice(at, 1);
-    if (!await write(key, rest)) return { ok: false, code: "storage_unavailable" };
-    return { ok: true, removed: target.text, count: items.length - 1 };
+    let missing = false;
+    const ok = await store.update(key, value => {
+      const items = Array.isArray(value?.items) ? value.items : [];
+      const at = items.indexOf(target.text);
+      if (at < 0) { missing = true; return null; }
+      return { ...value, items: items.filter((_, index) => index !== at), updatedAt: now() };
+    }, { strict: true });
+    if (!ok) return { ok: false, code: missing ? "no_such_fact" : "storage_unavailable" };
+    return { ok: true, removed: target.text, count: (await visible(userId, place)).length };
   }
 
   /** Убрать одну запись по номеру из показанного списка (нумерация с единицы). */
@@ -109,5 +131,5 @@ export function createMemory({ store, now = () => Date.now() } = {}) {
     return (await visible(userId, { inGroup: false })).length;
   }
 
-  return Object.freeze({ list, add, removeAt, removeLast, clear, count, LIMIT });
+  return Object.freeze({ list, recall, add, removeAt, removeLast, clear, count, LIMIT });
 }

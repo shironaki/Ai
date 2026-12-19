@@ -142,10 +142,11 @@ export function rightsFrames(facts = null) {
  * С 0.21.0 сердце говорит о новой сборке само — первым же сообщением; с 0.22.0
  * — сразу после публикации, не дожидаясь, пока ей кто-нибудь напишет.
  */
-export const BUILD = "0.76.29";
+export const BUILD = "0.76.30";
 
 /** Что изменилось в этой сборке — словами для владельца, не списком коммитов. */
 export const RELEASE_NOTES = Object.freeze([
+  "0.76.30 — важное, явно сохранённое в память, подбираю к вопросу из всего списка, а не только последних записей. При заполнении или слишком длинной фразе честно отказываю, не стираю старое и не сохраняю обрезанное обещание. Листаю журнал темы дальше соседнего хвоста, неполную выборку называю неполной. После подтверждения удаления убираю и служебные следы разговоров; чужое, общие решения и отдельные архивы не стираю. Добавила знание о давлении и ушах в самолёте",
   "0.76.29 — разделила обычный разговор по темам Telegram-форума: история, недавние ответы, фон, пропущенное и решения соседней темы не подставляются в текущую. Паспорт и итоги читают свою тему, права и настройки остаются общими для группы. Старые записи без темы сохраняю, но не разношу по темам догадками. Схема и формат копий прежние. Могу объяснить, почему Луна видна днём",
   "0.76.28 — три связанных улучшения разговора: в доступной переписке подбираю фрагменты по текущему вопросу, а не только начала длинных сообщений; ищу подтверждённые решения чата по теме без модели и учитываю относящиеся записи при ответе на сообщение. В паспорте чата показываю явные решения, вопросы и предложения. Это не полная история и не автоматическое согласие всех. Добавила знания о каплях на холодном стакане и эхе",
   "0.76.27 — исправила тест, который останавливал публикацию на телефоне: строгие права превращали тестовую общую папку в закрытую. Теперь проверка задаёт нужные права явно и отдельно повторяется при строгой настройке. Защиту копий не ослабляла, тесты отключать не предлагаю. Могу объяснить, почему металл кажется холоднее дерева той же температуры",
@@ -549,9 +550,9 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
     loadHistory: store.memory.load,
     saveHistory: store.memory.save,
     clearHistory: store.memory.clear,
-    additionalContext: async ({ userId, chatId = null, isPrivate = true }) => {
+    additionalContext: async ({ userId, chatId = null, isPrivate = true, prompt = "" }) => {
       // Память знает место: в группе звучит только сказанное при всех.
-      const items = (await memory.list(userId, { inGroup: !isPrivate })).slice(-10);
+      const items = await memory.recall(userId, prompt, { inGroup: !isPrivate });
       const shared = inflight.get(`${chatId}:${userId}`);
       if (shared) shared.facts = items.length;
       // Анкета «любимое» — те же правила места: названное в личке при всех не звучит.
@@ -667,7 +668,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
   const fun = createFun({
     api, store, sources, policy, personal, pulse, random, now, owner, has, name: NAME,
     inspectDiscussion: (chatId, threadId) => chatbook.discussionOverview(chatId, threadId),
-    inspectLog: (chatId, threadId) => chatlog.recent(chatId, 200, { threadId }), chatMemory: CHAT_MEMORY, platform: PLATFORM,
+    inspectLog: (chatId, threadId) => chatlog.readRecent(chatId, 200, { threadId }), chatMemory: CHAT_MEMORY, platform: PLATFORM,
     book: PHRASES ? book : null, bond: PHRASES ? bond : null,
     voice: (turn, text) => voiced(turn, text),
     likes: (turn) => likesGifs(turn),
@@ -1820,7 +1821,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
         if (!added.ok) {
           // Не «попробуйте позже», а причина: запись не проходит, когда в базе
           // нет таблиц, и это лечится деплоем, а не ожиданием.
-          return say(turn, added.code === "storage_unavailable"
+          return say(turn, added.code === "too_long" ? "Одна явная запись — до 200 знаков. Не сохраняю обрезанное обещание: сократите фразу или разделите её на несколько записей." : added.code === "full" ? "В этом разделе уже 40 явных записей. Прежнее не стираю молча: сначала посмотрите «что ты обо мне помнишь» и уберите ненужное словом «забудь 3»." : added.code === "storage_unavailable"
             ? `${NAME}: хранилище не приняло запись — похоже, не применена схема базы. Уже сообщила владельцу.`
             : `${NAME}: не получилось сохранить. ${you(turn, "Попробуйте", "Попробуй")} короче — одна фраза.`);
         }
@@ -1844,6 +1845,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
         if (mode === "index") {
           const removed = await memory.removeAt(actorId, parsed.arg.index, place);
           if (!removed.ok) {
+            if (removed.code === "storage_unavailable") return say(turn, "Не получилось забыть: хранилище не подтвердило удаление. Прежние записи не выдаю за стёртые.");
             return say(turn, `Под номером ${parsed.arg.index} у меня ничего нет. ${you(turn, "Скажите", "Скажи")} «что ты обо мне помнишь» — покажу список.`);
           }
           return say(turn, `Забыла: «${removed.removed}». Осталось ${removed.count}.`);
@@ -1857,8 +1859,8 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
         if (mode === "everything") {
           await store.set(`heart:wipe:${actorId}`, { at: now() });
           return say(turn, you(turn,
-            "Это сотрёт всё, что я о вас знаю: записи, нашу переписку, имя и настройки. Вернуть будет нельзя. Если уверены — скажите «да, удали всё».",
-            "Это сотрёт всё, что я о тебе знаю: записи, нашу переписку, имя и настройки. Вернуть будет нельзя. Если точно — скажи «да, удали всё»."));
+            "Удалю мои рабочие записи о вас, сохранённую переписку, имя и настройки. Общие решения и цитаты, сообщения на площадке и отдельные архивы не удаляются. Вернуть стёртое будет нельзя. Если уверены — скажите «да, удали всё».",
+            "Удалю мои рабочие записи о тебе, сохранённую переписку, имя и настройки. Общие решения и цитаты, сообщения на площадке и отдельные архивы не удаляются. Вернуть стёртое будет нельзя. Если точно — скажи «да, удали всё»."));
         }
         if (mode === "confirm") {
           const asked = await store.get(`heart:wipe:${actorId}`).catch(() => null);
@@ -5140,13 +5142,16 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
       return say(turn, asked.on ? "Хорошо, запоминаю последние сообщения — на двое суток, чтобы пересказать пропущенное." : "Хорошо. Чат больше не запоминаю, а что помнила — стёрла.");
     }
     if ((await fun.chatSettings(turn.chatId)).log === false) return say(turn, "Этот чат я не запоминаю: так решили админы. Включить — «Аи, запоминай чат».");
-    const { rows } = await chatlog.missedBy(turn.chatId, turn.actorId, { askId: turn.message?.message_id, threadId: turn.extra?.message_thread_id ?? null });
+    const { rows, available, limited } = await chatlog.missedBy(turn.chatId, turn.actorId, { askId: turn.message?.message_id, threadId: turn.extra?.message_thread_id ?? null });
+    if (!available) return say(turn, "Не удалось прочитать журнал: не могу достоверно сказать, что вы пропустили.");
+    const edge = limited ? "\n\nДостигнут предел просмотра журнала: выборка может быть неполной." : "";
+    if (!rows.length && limited) return say(turn, "В просмотренной части записей этой темы нет. Достигнут предел чтения; это не значит, что тут было тихо.");
     if (!rows.length) return say(turn, "Ничего: после вашего последнего сообщения тут было тихо. Или я ещё не успела ничего запомнить.");
-    if (rows.length <= 3) return say(turn, `Немного:\n${rows.map(row => `• ${row.n || "кто-то"}: ${row.t}`).join("\n")}`);
+    if (rows.length <= 3) return say(turn, `Немного:\n${rows.map(row => `• ${row.n || "кто-то"}: ${row.t}`).join("\n")}${edge}`);
     await typing(turn);
     const answer = await compose(turn, `Ниже — сообщения группового чата, которые собеседник пропустил. Перескажи их коротко, по темам: 3–6 пунктов, каждый с новой строки и со знака «•». Называй, кто что сказал, без оценок людей. Ничего не добавляй от себя.\n\n${transcript(rows)}`).catch(() => null);
-    if (answer) { pulse.bump("ruled"); return say(turn, `Пока вас не было — ${rows.length} ${plural(rows.length, "сообщение", "сообщения", "сообщений")}:\n\n${answer.trim()}`); }
-    return say(turn, `Пересказать своими словами сейчас нечем, так что по фактам. ${digest(rows, { plural })}`);
+    if (answer) { pulse.bump("ruled"); return say(turn, `Пока вас не было — ${rows.length} ${plural(rows.length, "сообщение", "сообщения", "сообщений")}:\n\n${answer.trim()}${edge}`); }
+    return say(turn, `Пересказать своими словами сейчас нечем, так что по фактам. ${digest(rows, { plural })}${edge}`);
   }
 
   // ── совет из источника: что посмотреть, почитать, во что поиграть ────────
@@ -5401,7 +5406,9 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
     if (!CHAT_MEMORY || !turn.inGroup || !parseJudge(prompt)) return null;
     if (turn.dry) return say(turn, "Разобрала бы это как просьбу рассудить спор — репетиция, ничего не читаю.");
     if ((await fun.chatSettings(turn.chatId)).log === false) return null;
-    const rows = (await chatlog.recent(turn.chatId, JUDGE_ROWS, { threadId: turn.extra?.message_thread_id ?? null }))
+    const sample = await chatlog.readRecent(turn.chatId, JUDGE_ROWS, { threadId: turn.extra?.message_thread_id ?? null });
+    if (!sample.available || sample.limited) return say(turn, "Выборка спора недоступна или неполна: не буду судить по обрывкам. Ответьте на нужные сообщения или опишите доводы.");
+    const rows = sample.rows
       .filter(row => Number(row.at) > now() - JUDGE_WINDOW_MS && (turn.message?.message_id == null || row.id < Number(turn.message.message_id)));
     // Спор — это хотя бы двое и хотя бы четыре реплики: иначе судить нечего.
     if (rows.length < 4 || new Set(rows.map(row => row.u)).size < 2) return say(turn, "Спора я не вижу: за последние полчаса тут почти ничего не сказано. Ответьте словами «кто прав?» на сообщение, о котором речь, — или расскажите, в чём спор.");
@@ -5423,7 +5430,10 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
    * вчера. `keep` — запомнить счёт дня: завтрашние итоги сравнят с ним.
    */
   async function daySumOf(chatId, zone, { yesterday = false, keep = false, threadId = null } = {}) {
-    const rows = await chatlog.recent(chatId, DAYSUM_ROWS, { threadId });
+    const sample = await chatlog.readRecent(chatId, DAYSUM_ROWS, { threadId });
+    if (!sample.available) return { text: "Не удалось прочитать журнал для итогов дня.", count: 0 };
+    if (sample.limited) return { text: "Достигнут предел просмотра журнала или есть повреждённые записи. Достоверные итоги дня по неполной выборке не подвожу.", count: 0 };
+    const rows = sample.rows;
     const startOf = (at) => { const parts = localParts(at, zone); return { at: zonedEpoch({ y: parts.y, m: parts.m, d: parts.d }, zone), mark: `${parts.y}-${String(parts.m).padStart(2, "0")}-${String(parts.d).padStart(2, "0")}` }; };
     const today = startOf(now());
     const day = yesterday ? startOf(today.at - 3_600_000) : today;
@@ -6663,7 +6673,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
       store.remove(ASKED_NAME_KEY(actorId)).catch(() => false),
       store.remove(CARE_KEY(actorId)).catch(() => false),
       store.remove(SELFNOTE_KEY(actorId)).catch(() => false),
-      store.remove(`heart:trace:${conversationId(turn.chatId, turn.extra?.message_thread_id)}:${actorId}`).catch(() => false),
+      store.eraseContext(actorId).catch(() => false),
       store.remove(`heart:wipe:${actorId}`).catch(() => false),
       store.remove(CARDS_KEY(actorId)).catch(() => false),
       store.remove(CARDS_ASK_KEY(actorId)).catch(() => false),
@@ -6716,7 +6726,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
     if (policy) { try { kept = Boolean((await policy.forget(actorId)).kept); } catch { kept = false; } }
     turn.manner = { formal: true, score: 0, trust: 0, respect: 0, blocked: false, settings: {} };
     if (done.some(ok => !ok)) return say(turn, "Стёрла не всё: хранилище ответило не на каждую просьбу. Владелец узнает, а вы повторите «удали всё обо мне» позже.");
-    return say(turn, `Готово: записей, переписки, имени и настроек больше нет.${kept ? " Прохладу между нами я помню — она не данные, а история поступков." : ""} Мы начинаем с чистого листа.`);
+    return say(turn, `Готово: мои рабочие записи, переписку, имя и настройки стёрла.${kept ? " Прохладу между нами я помню — она не данные, а история поступков." : ""} Мы начинаем с чистого листа. Общие решения и цитаты, сообщения на площадке и отдельные архивы этим не удаляются.`);
   }
 
   /** Одна строка для /status: что сломалось и сколько ждёт отправки. */

@@ -40,24 +40,44 @@ export function createChatLog({ store, now = () => Date.now() } = {}) {
     return store.set(`${PREFIX(chatId)}${pad(id)}`, { u: String(userId ?? ""), n: String(name ?? "").slice(0, 40), t: body.length > MAX_TEXT ? `${body.slice(0, MAX_TEXT).trimEnd()}…` : body, at, ...(threadId != null ? { thread: threadId } : {}) }).catch(() => false);
   }
 
-  /** Последние реплики текущей темы в доступном хвосте группы; legacy — без темы. */
-  async function recent(chatId, limit = 200, { threadId = null } = {}) {
-    if (!usable()) return [];
-    const rows = await store.tail(PREFIX(chatId), limit).catch(() => null);
-    const fresh = now() - LOG_TTL_MS;
-    return (rows ?? []).map(row => ({ id: Number(row.key.slice(PREFIX(chatId).length)), ...row.value })).filter(row => row.t && Number(row.at) > fresh && (row.thread ?? null) === threadId);
+  /** Keyset pages prevent a neighbouring topic from monopolising the first tail. */
+  async function readRecent(chatId, limit = 200, { threadId = null } = {}) {
+    if (!usable()) return { rows: [], available: false, limited: false };
+    const size = Math.max(1, Math.min(1000, Math.round(Number(limit) || 200))), found = [];
+    const fresh = now() - LOG_TTL_MS, prefix = PREFIX(chatId);
+    if (typeof store.scan !== "function") {
+      const rows = await store.tail(prefix, size).catch(() => null);
+      return { rows: (rows ?? []).map(row => ({ id: Number(row.key.slice(prefix.length)), ...row.value })).filter(row => row.t && Number(row.at) > fresh && (row.thread ?? null) === threadId), available: rows != null, limited: Boolean(rows?.length === size) };
+    }
+    let before = null, damaged = false;
+    for (let page = 0; page < 32; page++) {
+      const rows = await store.scan(prefix, { before, limit: 128 }).catch(() => null);
+      if (!rows) return { rows: found.reverse(), available: false, limited: true };
+      for (const row of rows) {
+        let value; try { value = JSON.parse(row.value); } catch { damaged = true; continue; }
+        const id = Number(row.key.slice(prefix.length));
+        if (!Number.isSafeInteger(id) || typeof value?.t !== "string" || !Number.isFinite(Number(value.at))) { damaged = true; continue; }
+        if (value.t && Number(value.at) > fresh && (value.thread ?? null) === threadId) found.push({ id, ...value });
+        if (found.length >= size) return { rows: found.reverse(), available: true, limited: damaged };
+      }
+      if (rows.length < 128) return { rows: found.reverse(), available: true, limited: damaged };
+      before = rows.at(-1).key;
+    }
+    return { rows: found.reverse(), available: true, limited: true };
   }
+  async function recent(chatId, limit = 200, options = {}) { return (await readRecent(chatId, limit, options)).rows; }
 
   /**
    * Что было после последней реплики человека (не считая той, которой он
    * спрашивает). Не писал вовсе — всё, что помнится.
    */
   async function missedBy(chatId, userId, { askId = null, limit = 200, threadId = null } = {}) {
-    const rows = (await recent(chatId, limit, { threadId })).filter(row => askId == null || row.id < Number(askId));
+    const sample = await readRecent(chatId, limit, { threadId });
+    const rows = sample.rows.filter(row => askId == null || row.id < Number(askId));
     let last = -1;
     for (let index = rows.length - 1; index >= 0; index -= 1) if (rows[index].u === String(userId)) { last = index; break; }
     const missed = rows.slice(last + 1).filter(row => row.u !== String(userId));
-    return { rows: missed, since: last >= 0 ? rows[last].at : null, known: rows.length };
+    return { rows: missed, since: last >= 0 ? rows[last].at : null, known: rows.length, available: sample.available, limited: sample.limited };
   }
 
   async function forget(chatId) {
@@ -66,7 +86,7 @@ export function createChatLog({ store, now = () => Date.now() } = {}) {
     return store.sweep(PREFIX(chatId), -LOG_TTL_MS).catch(() => false);
   }
 
-  return Object.freeze({ note, recent, missedBy, forget });
+  return Object.freeze({ note, recent, readRecent, missedBy, forget });
 }
 
 /** Сводка без модели: кто сколько сказал и последние реплики. */
