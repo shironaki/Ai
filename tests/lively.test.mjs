@@ -546,18 +546,17 @@ test("взгляд в сторону картинкой (0.51.0): заплатк
   const sprites = {};
   for (const file of readdirSync(folder)) sprites[file.replace(/\.js$/u, "")] = (await import(new URL(file, folder))).default;
   const gazing = Object.keys(sprites).filter(name => sprites[name].lookr || sprites[name].lookl).sort();
-  const poses = ["play", "play3", "read", "read2", "tea", "tea3", "tea4", "tidy", "work", "work2", "work3"];
   // 0.76.0: взгляд есть и у всех четырёх «идёт» — она не поза, но глаза у неё те же.
   const strides = ["walk", "home-walk", "pajama-walk", "hoodie-walk"];
-  assert.deepEqual(gazing, [...poses.map(name => `home-${name}`), ...poses, ...strides, "books", "home-tea2", "hoodie-read", "hoodie-tea", "tired2", "pout2", "home-books", "hoodie-work", "pajama-tea", "home-jealous", "home-pout2", "home-jealous3", "home-tired2", "hoodie-feed", "hoodie-books"].sort());
+  assert.deepEqual(gazing, ["books","feed","home-books","home-feed","home-jealous","home-jealous3","home-play","home-play3","home-pout2","home-read","home-read2","home-tea","home-tea2","home-tea3","home-tea4","home-tidy","home-tired2","home-walk","home-work","home-work2","home-work3","hoodie-books","hoodie-feed","hoodie-play","hoodie-read","hoodie-tea","hoodie-tidy","hoodie-walk","hoodie-work","jealous","jealous3","pajama-read","pajama-tea","pajama-tea2","pajama-tea3","pajama-tired2","pajama-walk","play","play3","pout2","read","read2","tea","tea3","tea4","tidy","tired2","walk","work","work2","work3"]);
   // «Влево» (0.52.0). Сторону художник выбирает сам: и по слову «влево», и на зеркальном образце она смотрела
   // вправо. Помогла цель на картинке — жёлтый шарик слева от головы («смотрит на шарик»): у двух поз стоя вышло, у
   // трёх сидя она и с шариком посмотрела вправо. Поэтому «влево» — только у этих четырёх картинок.
   // 0.76.0: и четыре «идёт» — на ходу она косятся в сторону, влево и вправо.
-  assert.deepEqual(gazing.filter(name => sprites[name].lookl), ["books", "home-books", "home-jealous3", "home-pout2", "home-tea", "home-tea2", "home-walk", "home-work", "hoodie-books", "hoodie-feed", "hoodie-read", "hoodie-tea", "hoodie-walk", "pajama-walk", "play3", "pout2", "read", "tea", "tidy", "walk", "work", "work3"]);
-  assert.deepEqual(gazing.filter(name => sprites[name].lookr && sprites[name].lookl), ["home-jealous3", "home-pout2", "home-tea", "home-tea2", "home-walk", "home-work", "hoodie-read", "hoodie-tea", "hoodie-walk", "pajama-walk", "play3", "pout2", "read", "tea", "tidy", "walk", "work", "work3"]);
+  assert.deepEqual(gazing.filter(name => sprites[name].lookl), ["books","feed","home-books","home-feed","home-jealous3","home-pout2","home-read","home-tea","home-tea2","home-tidy","home-walk","home-work","hoodie-books","hoodie-feed","hoodie-read","hoodie-tea","hoodie-tidy","hoodie-walk","hoodie-work","jealous3","pajama-read","pajama-tea","pajama-walk","play3","pout2","read","tea","tidy","walk","work","work3"]);
+  assert.deepEqual(gazing.filter(name => sprites[name].lookr && sprites[name].lookl), ["books","feed","home-books","home-feed","home-jealous3","home-pout2","home-read","home-tea","home-tea2","home-tidy","home-walk","home-work","hoodie-books","hoodie-feed","hoodie-read","hoodie-tea","hoodie-tidy","hoodie-walk","hoodie-work","jealous3","pajama-read","pajama-tea","pajama-walk","play3","pout2","read","tea","tidy","walk","work","work3"]);
   // 0.76.0: взгляд в обе стороны есть у всех — и у четырёх «идёт» тоже.
-  assert.deepEqual(gazing.filter(name => !sprites[name].lookr), ["books", "home-books", "hoodie-books", "hoodie-feed"]);
+  assert.deepEqual(gazing.filter(name => !sprites[name].lookr), []);
   for (const name of gazing) {
     const { blink, lookr, lookl } = sprites[name];
     if (lookl) {

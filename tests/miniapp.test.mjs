@@ -1590,7 +1590,7 @@ test("страница 0.41.0: позы, погладить, коробка, с�
   assert.equal(logic.demoLook(13, { sky: "snow" }).sky, "snow");
   assert.equal(logic.demoLook(13, {}).sky, "rain");
   assert.ok(logic.demoLook(13, {}).box.line);
-  assert.equal(logic.PAGE, "46");
+  assert.equal(logic.PAGE, "47");
 });
 
 test("адрес страницы: телефон называет его с пробуждением — сердце запоминает, ставит кнопку в меню и говорит о комнате в «статус»", async () => {
@@ -2255,7 +2255,13 @@ test("0.57.0, корм рисует код: она сидит с пакетом 
   assert.match(html, /@media \(prefers-reduced-motion: reduce\) \{[^@]*#room \.refill \.kib \{ display: none; \}/u);
   assert.doesNotMatch(html, /\.grabs/u);
   // Картинки: нарисованный корм в воздухе стёрт — модули стали легче, чем были с ним (47 179 и 48 160 знаков).
-  for (const [name, was] of [["feed", 47179], ["home-feed", 48160]]) assert.ok(statSync(new URL(`../miniapp/her/${name}.js`, import.meta.url)).size < was - 1500, `${name}: ${statSync(new URL(`../miniapp/her/${name}.js`, import.meta.url)).size}`);
+  for (const [name, was] of [["feed", 47179], ["home-feed", 48160]]) {
+    // 0.76.32: отдельно считаем новые глаза, не ослабляя прежний предел фигуры с улыбкой/веками.
+    const sprite = pictured.sprites[name];
+    const added = ["lookl", "lookr"].reduce((bytes, key) => bytes + Buffer.byteLength(`${key}: { x: ${sprite[key].x}, y: ${sprite[key].y}, w: ${sprite[key].w}, h: ${sprite[key].h}, src: "${sprite[key].src}" }, `), 0);
+    const size = statSync(new URL(`../miniapp/her/${name}.js`, import.meta.url)).size - added;
+    assert.ok(size < was - 1500, `${name}: фигура без новых взглядов ${size}`);
+  }
   // Страница передаёт рисунку, что миска была пуста, — и ещё три секунды после: пролёт не обрывается новым рисунком.
   const page = readFileSync(new URL("../miniapp/app.js", import.meta.url), "utf8");
   assert.match(page, /before\?\.fed === false \|\| Date\.now\(\) < drawn\.fedUntil \? \{ fedWas: false \} : \{\}/u);

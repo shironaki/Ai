@@ -403,7 +403,7 @@ test("словарь 0.33.0: знания наизусть — меры, кал�
 test("словарь 0.33.0: блок знаний и у хозяина доходит до словаря — «выучи», уроки и настройки его не перехватывают", async () => {
   const ABOUT = ["ты учишься", "как тебя учить", "откуда ты знаешь", "ты обижаешься", "как с тобой подружиться", "почему ты устаешь", "ты читаешь файлы", "ты знаешь киблу", "ты напоминаешь о посте", "ты все записываешь"];
   const block = SECTIONS.filter(item => /^!?знание:/u.test(item.n) || ABOUT.includes(item.n));
-  assert.equal(block.length, 124, "123 прежние темы знаний и новая в 0.76.31");
+  assert.equal(block.length, 125, "124 прежние темы знаний и новая в 0.76.32");
   reset();
   const h = heart({ PHRASES: true, SOURCES: true, AI_MODELS: [] }, { now: () => NOON, random: () => 0 });
   const missed = [];
@@ -486,4 +486,15 @@ test("словарь целиком: список «забирает умени�
   assert.deepEqual([...SKILL].filter(said => !all.has(said)), [], "реплики из списка умений в документе больше нет");
   assert.ok(all.size >= 8000, `реплик: ${all.size}`);
   assert.deepEqual([...new Set(SPOKEN.map(item => partOf(item.n)))].sort((a, b) => a - b), [...Array(PARTS).keys()], "каждая часть не пуста");
+});
+
+
+test("знание0.76.32: зрачковыйрефлекс — физическийвопрос, не медицинскийдиагноз", () => {
+  for (const text of ["почему зрачки сужаются на свету", "зачем зрачки расширяются в темноте", "что регулирует количество света в глазу"]) {
+    assert.deepEqual(book.match(text), ["знание: зрачковый рефлекс"], text);
+    const answer = book.pick("знание: зрачковый рефлекс", { level: "first", part: "день", isPrivate: true });
+    assert.match(answer, /радужк/u);
+    assert.match(answer, /не диагноз/u);
+  }
+  assert.equal(book.match("поставь диагноз по размеру зрачков"), null);
 });
