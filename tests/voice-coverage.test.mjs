@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { voiceCoverage, speechBatches, artCoverage } from "../scripts/voice-coverage.mjs";
 
-const acceptedArt = JSON.parse(readFileSync(new URL("./fixtures/art-07632.json", import.meta.url)));
+const acceptedArt = { poses: ["art-07632.json", "art-07633.json"].flatMap(name => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url))).poses) };
 const addedDirection = (name, direction) => acceptedArt.poses.some(row => row.name === name && row.added.includes(direction));
 
 // Фиктивный корпус: граница между вариантами обращения и настоящей подстановкой.
@@ -59,7 +59,7 @@ test("0.76.13: шесть улыбок и четыре взгляда сущес
   assert.equal(art.total, 70);
   assert.equal(art.smile, 51);
   assert.equal(art.gaze, 51);
-  assert.equal(art.both, 31);
+  assert.equal(art.both, 35);
   assert.equal(art.turns, 24);
   for (const name of ["tired2", "home-tired2", "pajama-tired2", "hoodie-tea", "hoodie-read", "hoodie-work"]) assert.ok(!art.missingSmile.includes(name));
   for (const name of ["tea4", "home-tea4", "play", "home-play"]) assert.ok(!art.missingGaze.includes(name));
@@ -79,8 +79,8 @@ test("0.76.14: все моргающие позы улыбаются; каждо
   const art = await artCoverage();
   assert.deepEqual(art.missingSmile, []);
   assert.equal(art.smile, art.blink);
-  assert.equal(art.missingDirections.length, 20);
-  assert.equal(new Set(art.missingDirections.map(item => `${item.name}/${item.direction}`)).size, 20);
+  assert.equal(art.missingDirections.length, 16);
+  assert.equal(new Set(art.missingDirections.map(item => `${item.name}/${item.direction}`)).size, 16);
   assert.equal(art.missingTurns.length, 42);
   assert.ok(!art.missingTurns.some(name => name.endsWith("walk")));
   assert.ok(art.missingDirections.some(item => item.name === "home-tea4" && item.direction === "lookl"));

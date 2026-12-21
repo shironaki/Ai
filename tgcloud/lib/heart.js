@@ -25,7 +25,7 @@ import { createSources, detectSource, factQuery, parseTarget, knownCity } from "
 import { calculate } from "./calc.js";
 import { createGames } from "./games.js";
 import { parsePicture, moodOf, answerMoods, shelfOf, pickSticker } from "./pictures.js";
-import { createFun, parseChatSetting, parseChatInspect, parseQuiet, parseQuestion, MORE_QUESTION, TONE_LINE } from "./fun.js";
+import { CHAT_SETTINGS_ERROR, createFun, parseChatSetting, parseChatInspect, parseQuiet, parseQuestion, MORE_QUESTION, TONE_LINE } from "./fun.js";
 import { createChatbook, parseScore, parseQuote, parseDiscussion } from "./chatbook.js";
 import { createSoul, parseSoul, utf8 } from "./soul.js";
 import { createKnowledge, parseStudy, textFile, DOCS_MAX, DOC_MAX_CHARS, DOC_MIN_CHARS, NOTE_TTL_MS } from "./knowledge.js";
@@ -142,10 +142,11 @@ export function rightsFrames(facts = null) {
  * С 0.21.0 сердце говорит о новой сборке само — первым же сообщением; с 0.22.0
  * — сразу после публикации, не дожидаясь, пока ей кто-нибудь напишет.
  */
-export const BUILD = "0.76.32";
+export const BUILD = "0.76.33";
 
 /** Что изменилось в этой сборке — словами для владельца, не списком коммитов. */
 export const RELEASE_NOTES = Object.freeze([
+  "0.76.33 — исправила защиту настроек чата при сбоях: ошибка чтения больше не включает журнал, чтение его для модели, ролевые действия и приветствия. После восстановления перечитываю сохранённые запреты. Не обещаю стереть журнал или снять тишину, если база не подтвердила операцию. Новое знание — полярное сияние; детали мимики добавляются параллельно основной работе",
   "0.76.32 — добавила23направления взгляда18существующимпозам: теперь каждая из51поз с морганием умеет смотреть в сторону. У31позы есть обе стороны; прежние фигуры, улыбки и веки сохранены. Осталось20направлений и42поворота; не выдаю этот этап за завершение всех рисунков или всего проекта. Новое знание — зачем зрачки сужаются на свету",
   "0.76.31 — закончила путь изучения чата: по явной просьбе подробно разбираю доступную переписку по смыслу, показываю темы, предложения и вопросы только с проверенными исходными цитатами. Ответом на исходное сообщение можно записать предложение или вопрос с происхождением; решение по-прежнему подтверждает админ. По настройке админа отвечаю на одно короткое продолжение без имени в течение 90 секунд после моего ответа модели, пока никто не вмешался. Личную память в анализ не передаю, молча ничего не утверждаю и не записываю. Новое знание — турбулентность",
   "0.76.30 — важное, явно сохранённое в память, подбираю к вопросу из всего списка, а не только последних записей. При заполнении или слишком длинной фразе честно отказываю, не стираю старое и не сохраняю обрезанное обещание. Листаю журнал темы дальше соседнего хвоста, неполную выборку называю неполной. После подтверждения удаления убираю и служебные следы разговоров; чужое, общие решения и отдельные архивы не стираю. Добавила знание о давлении и ушах в самолёте",
@@ -5147,10 +5148,12 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
       if (!(await fun.canManage(turn))) return say(turn, "Запоминать чат или нет — решают его админы.");
       const saved = await fun.saveChat(turn.chatId, { log: Boolean(asked.on) });
       if (!saved) return say(turn, "Не запомнилось: хранилище не отвечает.");
-      if (asked.off) await chatlog.forget(turn.chatId);
+      if (asked.off && !await chatlog.forget(turn.chatId)) return say(turn, "Чат больше не запоминаю, но очистку прежнего журнала не удалось подтвердить. Когда хранилище восстановится, повторите «не запоминай чат». Старые записи пока не считаю стёртыми.");
       return say(turn, asked.on ? "Хорошо, запоминаю последние сообщения — на двое суток, чтобы пересказать пропущенное." : "Хорошо. Чат больше не запоминаю, а что помнила — стёрла.");
     }
-    if ((await fun.chatSettings(turn.chatId)).log === false) return say(turn, "Этот чат я не запоминаю: так решили админы. Включить — «Аи, запоминай чат».");
+    const settings = await fun.chatSettings(turn.chatId);
+    if (settings.unavailable) return say(turn, CHAT_SETTINGS_ERROR);
+    if (settings.log === false) return say(turn, "Этот чат я не запоминаю: так решили админы. Включить — «Аи, запоминай чат».");
     const { rows, available, limited } = await chatlog.missedBy(turn.chatId, turn.actorId, { askId: turn.message?.message_id, threadId: turn.extra?.message_thread_id ?? null });
     if (!available) return say(turn, "Не удалось прочитать журнал: не могу достоверно сказать, что вы пропустили.");
     const edge = limited ? "\n\nДостигнут предел просмотра журнала: выборка может быть неполной." : "";
@@ -5467,6 +5470,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
     if (turn.dry) return say(turn, "Подвела бы итоги дня — репетиция.");
     if (!turn.inGroup) return say(turn, "Итоги дня — для группы: там я считаю, кто сколько написал. В личке считать нечего.");
     const settings = await fun.chatSettings(turn.chatId);
+    if (settings.unavailable && asked.on !== false) return say(turn, CHAT_SETTINGS_ERROR);
     if (asked.on != null) {
       if (!(await fun.canManage(turn))) return say(turn, "Итоги дня в чате включают и выключают его админы.");
       const gone = await reminders.dropWhere(item => item.kind === "daily" && String(item.chatId) === String(turn.chatId) && item.text === "summary");
@@ -8613,9 +8617,14 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
       // Её попросили помолчать: до срока она слышит только «можешь говорить».
       // «🙊» — чтобы молчание не выглядело поломкой. Хозяину она отвечает и в
       // тишине: к нему нет ограничений — ни режимом чата, ни ролью, ни статусом.
-      if (!dry && !command && !owner(actorId) && await fun.quiet(chat.id) && !parseQuiet(prompt)?.speak) {
-        await react(turn, "🙊");
-        return { ignored: true, reason: "quiet" };
+      if (!dry && !owner(actorId) && !parseQuiet(prompt)?.speak) {
+        const settings = await fun.chatSettings(chat.id);
+        // A storage outage is not an admin-requested silence: explain the refusal.
+        if (settings.unavailable) return ruled(await say(turn, CHAT_SETTINGS_ERROR));
+        if (!command && Number(settings.quietUntil) > now()) {
+          await react(turn, "🙊");
+          return { ignored: true, reason: "quiet" };
+        }
       }
       // Чат, где с ней говорят, — в её списке чатов: в нём она могла быть и до того, как научилась вести список.
       if (!dry) await noteChat(chat).catch(() => false);

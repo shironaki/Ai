@@ -20,6 +20,15 @@ import {
 
 export const CHAT_KEY = (chatId) => `heart:chat:${chatId}`;
 const DEFAULTS = Object.freeze({ followup: false, rp: true, gifs: true, welcome: true, welcomeText: "", quietUntil: 0, tone: "" });
+export const CHAT_SETTINGS_ERROR = "Не удалось прочитать настройки чата: хранилище недоступно или данные повреждены. До восстановления не записываю журнал, не читаю его для модели и не включаю самостоятельные действия. Сохранённые настройки не меняла.";
+// Missing settings are normal; unreadable settings must never reopen logging or actions.
+const RESTRICTED = Object.freeze({ ...DEFAULTS, unavailable: true, log: false, rp: false, gifs: false, welcome: false, quietUntil: Number.MAX_SAFE_INTEGER });
+const validSettings = value => value == null || typeof value === "object" && !Array.isArray(value)
+  && value.unavailable == null
+  && ["log", "followup", "rp", "gifs", "welcome"].every(key => value[key] === undefined || typeof value[key] === "boolean")
+  && ["tone", "welcomeText"].every(key => value[key] === undefined || typeof value[key] === "string")
+  && (value.quietUntil === undefined || Number.isFinite(value.quietUntil) && value.quietUntil >= 0);
+
 
 const MINUTE = 60_000;
 const QUIET = /^(?:помолчи|замолчи|молчи|тихо|тише|цыц|не\s+(?:пиши|отвечай|говори|шуми)|отдохни|тихий\s+час|объяви\s+тихий\s+час)(?:те)?(?:\s+(?:пожалуйста|тут|здесь|пока|немного|чуть-чуть|в\s+(?:этом\s+)?чате))*(?:\s+(?:на\s+)?(полчаса|сутки|день|(\d{1,3})?\s*(минут[уы]?|мин|час(?:а|ов)?|ч)))?$/u;
@@ -153,13 +162,15 @@ export function createFun({
 
   // ── настройки чата ──────────────────────────────────────────────────────
   async function chatSettings(chatId) {
-    let saved = null;
-    try { saved = store?.available ? await store.get(CHAT_KEY(chatId)) : null; } catch { saved = null; }
-    return { ...DEFAULTS, ...(saved && typeof saved === "object" ? saved : {}) };
+    try {
+      if (!store?.available || typeof store.getChecked !== "function") return { ...RESTRICTED };
+      const read = await store.getChecked(CHAT_KEY(chatId));
+      return read?.ok && validSettings(read.value) ? { ...DEFAULTS, ...read.value } : { ...RESTRICTED };
+    } catch { return { ...RESTRICTED }; }
   }
   async function saveChat(chatId, patch) {
-    if (!store?.available) return false;
-    return store.update(CHAT_KEY(chatId), before => before != null && (typeof before !== "object" || Array.isArray(before)) ? null : { ...before, ...patch, at: now() }, { strict: true });
+    if (!store?.available || !patch || !validSettings(patch)) return false;
+    return store.update(CHAT_KEY(chatId), before => validSettings(before) && validSettings({ ...before, ...patch }) ? { ...before, ...patch, at: now() } : null, { strict: true });
   }
 
   /** Может ли человек менять настройки чата: хозяин, личка, админ группы. */
@@ -183,6 +194,7 @@ export function createFun({
     if (!await canManage(turn)) return say(turn, "Изучение чата и список его администраторов доступны админу этого чата.");
     if (asked.semantic) {
       const settings = await chatSettings(turn.chatId);
+      if (settings.unavailable) return say(turn, CHAT_SETTINGS_ERROR);
       if (!chatMemory || settings.log === false) return say(turn, "Память чата выключена: переписку для анализа не читаю и модели не передаю.");
       const sample = await inspectLog(turn.chatId, turn.extra?.message_thread_id ?? null).catch(() => null);
       if (!sample || sample.available === false || sample.limited) return say(turn, "Выборка недоступна или достигнут предел чтения: подробный разбор не запускаю. Это не отсутствие тем или решений.");
@@ -242,7 +254,7 @@ export function createFun({
     lines.push(`Моя роль: ${status || "не удалось проверить"}.${rights.length ? ` Подтверждённые права: ${rights.join(", ")}.` : ""}`);
     const settings = await chatSettings(turn.chatId);
     const logging = chatMemory && settings.log !== false;
-    lines.push(`Память чата: ${logging ? "включена, последние двое суток, тексты сокращены" : "выключена"}.`);
+    lines.push(settings.unavailable ? CHAT_SETTINGS_ERROR : `Память чата: ${logging ? "включена, последние двое суток, тексты сокращены" : "выключена"}.`);
     const rows = logging ? await inspectLog(turn.chatId, turn.extra?.message_thread_id ?? null).catch(() => ({ rows: [], available: false })) : [];
     if (rows?.available === false) lines.push("Не удалось прочитать выборку журнала; отсутствие истории не подтверждаю.");
     if (rows?.limited) lines.push("Достигнут предел просмотра журнала, выборка темы может быть неполной.");
@@ -269,6 +281,7 @@ export function createFun({
     if (asked.tone && (turn.isPrivate || turn.dry || !(await canManage(turn)))) return null;
     if (turn.dry) return say(turn, "Разобрала бы это как настройку чата — репетиция, ничего не меняю.");
     const current = await chatSettings(turn.chatId);
+    if (asked.show && current.unavailable) return say(turn, CHAT_SETTINGS_ERROR);
     if (asked.show === "welcome") {
       if (turn.isPrivate) return say(turn, "Приветствие — для групп: там я встречаю новичков. В группе админ может сказать «Аи, приветствие: …».");
       return say(turn, !current.welcome ? "Новичков я сейчас не приветствую. Включить — «Аи, включи приветствие»."
@@ -316,8 +329,8 @@ export function createFun({
     if (asked.speak) {
       if (!until) return null;
       if (!(await canManage(turn))) return { ignored: true, reason: "quiet" };
-      await saveChat(turn.chatId, { quietUntil: 0 });
-      return say(turn, "Я снова здесь.");
+      const saved = await saveChat(turn.chatId, { quietUntil: 0 });
+      return say(turn, saved ? "Я снова здесь." : "Не запомнилось: хранилище не отвечает. Прежнюю тишину не отменяю.");
     }
     if (!(await canManage(turn))) return say(turn, "Замолчать меня просят админы чата. Но я постараюсь не мешать.");
     if (asked.at) {
