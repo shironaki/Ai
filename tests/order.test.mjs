@@ -163,13 +163,13 @@ test("канал: сестра замолчала — в ход идёт вче�
   assert.ok(sdk().kv.has(`${FACTS_PREFIX}private:5:5`));
 });
 
-test("статус: мост проверяется живым вопросом, а не настройкой", async () => {
+test("/aidiag: мост проверяется живым вопросом, а не настройкой", async () => {
   reset();
   const { h, state } = withSister();
-  await h.onMessage(message("/status", { id: OWNER }), KEY);
+  await h.onMessage(message("/aidiag", { id: OWNER }), KEY);
   assert.match(last(OWNER), /Способности: мост открыт, Юи ответила за \d+ мс/);
   state.alive = false;
-  await h.onMessage(message("статус", { id: OWNER }), KEY);
+  await h.onMessage(message("/aidiag", { id: OWNER }), KEY);
   assert.match(last(OWNER), /мост открыт, но Юи (?:не ответила на пробу|молчит)/);
 });
 

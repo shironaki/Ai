@@ -756,12 +756,12 @@ test("запасная модель закрыта для ключа — это 
   assert.equal(request().model, "openai/gpt-oss-120b");
 });
 
-test("статус: источники проверяются живым запросом", async () => {
+test("/aidiag: источники проверяются живым запросом", async () => {
   reset();
   source("page/summary/", page("Москва", "Москва — столица России."));
   source("cbr-xml-daily.ru", bank);
   const h = heart();
-  await h.onMessage(message("статус", { id: OWNER }), KEY);
+  await h.onMessage(message("/aidiag", { id: OWNER }), KEY);
   assert.match(last(OWNER), /Источники: Википедия — отвечает · погода — нет связи · курс — отвечает/);
   assert.match(last(OWNER), /словом понимаю 41 намерений/);
 });

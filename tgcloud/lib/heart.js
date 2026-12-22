@@ -142,10 +142,11 @@ export function rightsFrames(facts = null) {
  * С 0.21.0 сердце говорит о новой сборке само — первым же сообщением; с 0.22.0
  * — сразу после публикации, не дожидаясь, пока ей кто-нибудь напишет.
  */
-export const BUILD = "0.76.34";
+export const BUILD = "0.76.35";
 
 /** Что изменилось в этой сборке — словами для владельца, не списком коммитов. */
 export const RELEASE_NOTES = Object.freeze([
+  "0.76.35 — статус хозяину в личке отвечает без фонового пробуждения и внешних проб. Проверка сети — отдельно через /aidiag и «проверь мозги»; объявление обновления её не ждёт. На «какая реплика ушла из списка?» показываю сохранённые строки сверки без модели, а если старый текст не сохранился — не выдумываю. Телефон не считает пробуждение успешным при ошибке инструмента. Новое знание — что означает сетевой тайм-аут",
   "0.76.34 — исправила сохранение напоминаний: ошибка чтения больше не выглядит пустым списком, параллельные изменения не затирают друг друга. Смена времени карты/вопроса дня, вечернего вопроса и итогов — одной записью, без потери старого расписания при отказе. Отмена и удаление подтверждаются только после сохранения. Добавила знание о приливах и отливах; мимика — параллельно основному коду",
   "0.76.33 — исправила защиту настроек чата при сбоях: ошибка чтения больше не включает журнал, чтение его для модели, ролевые действия и приветствия. После восстановления перечитываю сохранённые запреты. Не обещаю стереть журнал или снять тишину, если база не подтвердила операцию. Новое знание — полярное сияние; детали мимики добавляются параллельно основной работе",
   "0.76.32 — добавила23направления взгляда18существующимпозам: теперь каждая из51поз с морганием умеет смотреть в сторону. У31позы есть обе стороны; прежние фигуры, улыбки и веки сохранены. Осталось20направлений и42поворота; не выдаю этот этап за завершение всех рисунков или всего проекта. Новое знание — зачем зрачки сужаются на свету",
@@ -1577,7 +1578,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
     return say(turn, `Проба голоса: звук получен (${size}), но Telegram его не принял — ${refusal || "без объяснения"}. Перешлите эту строку в чат разработки.`);
   }
 
-  async function diagnostic(turn) {
+  async function diagnostic(turn, { live = false } = {}) {
     if (!owner(turn.actorId)) {
       // В группе чужая проверка — шум: молчим. В личке отвечаем честно.
       return turn.inGroup ? { ignored: true, reason: "owner_only" } : say(turn, "Это внутренняя проверка.");
@@ -1585,7 +1586,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
     const apiKey = await resolveKey(turn.ctx);
     // A rehearsal reports state, not a live call: a test run must not spend a
     // provider request to find out whether the provider would answer.
-    const probe = turn.dry ? null : await ai.checkProvider({ ctx: turn.ctx, apiKey });
+    const probe = turn.dry || !live ? null : await ai.checkProvider({ ctx: turn.ctx, apiKey });
     const taughtCount = PHRASES ? await taught.count().catch(() => 0) : 0;
     const [today, study, waiting, unknown, learnt] = await Promise.all([
       pulse.day().catch(() => ({})), lessons.stats().catch(() => ({ active: 0, proposed: 0 })),
@@ -1597,15 +1598,15 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
       "🧪 Проверка сердца",
       // Первая строка — сборка: по ней видно, доехал ли код до живого бота.
       `Сердце: ${BUILD} · словом понимаю ${INTENTS.length} намерений`,
-      turn.dry ? "Провайдер: пробный запуск — живая проверка не выполнялась." : `Провайдер: ${probe.ok ? "отвечает" : `нет — ${probe.code ?? "ошибка"}`}`,
+      turn.dry ? "Провайдер: пробный запуск — живая проверка не выполнялась." : !live ? "Провайдер: живая проверка не выполнялась; /aidiag — проверка сети." : `Провайдер: ${probe.ok ? "отвечает" : `нет — ${probe.code ?? "ошибка"}`}`,
       `Хозяин: ${OWNER > 0 ? "это вы — узнаю" : "не задан — не узнаю никого"}`,
       `Модель: ${config.AI_MODEL}`,
       `Мозги: ${await brainsLine(apiKey)}`,
       await stumbleLine(),
       `Силы: ${staminaLine(await tiredState(), { at: now(), clock })}`,
       `Память: ${memoryLine(await store.probe())}`,
-      `Способности: ${await bridgeLine({ live: turn.dry ? null : turn })}`,
-      turn.dry ? "Источники: пробный запуск — живая проверка не выполнялась." : `Источники: ${await sourcesLine()}`,
+      `Способности: ${await bridgeLine({ live: turn.dry || !live ? null : turn })}`,
+      turn.dry ? "Источники: пробный запуск — живая проверка не выполнялась." : !live ? "Источники: живая проверка не выполнялась; /aidiag — проверка сети." : `Источники: ${await sourcesLine()}`,
       `Поиск: ${await searchLine()}`,
       `Чувства: ${SENSES ? `слух — ${senses.models.hearing}, зрение — ${senses.models.vision}, ссылки читаю` : "выключены настройкой"}`,
       `Словарь: ${PHRASES ? (({ sections, lines }) => `${sections} ${plural(sections, "тема", "темы", "тем")}, ${lines} ${plural(lines, "фраза", "фразы", "фраз")} — на них модель не трачу`)(book.stats()) : "выключен настройкой"}${taughtCount ? ` · выучено от хозяина: ${taughtCount}` : ""} · манеры — ${MANNERS ? "включены" : "выключены"} · память чата — ${CHAT_MEMORY ? "двое суток" : "выключена"}`,
@@ -4626,6 +4627,14 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
     // Похоже на урок, но без кавычек и двоеточия («на кек чебурек отвечай чебурек кек»). Фраза стоит в списке
     // непонятного — значит, это она и есть: граница известна, урок принят. Список только что показан — подсказка,
     // как сказать. Иначе это обычные слова («на английском отвечай по-английски»): пусть идут своим путём.
+    if (asked.unheardGone) {
+      const shown = await store.get(UNHEARD_SHOWN_KEY).catch(() => null);
+      const fresh = shown?.at && now() >= Number(shown.at) && now() - Number(shown.at) < DAY;
+      if (asked.loose && (!fresh || now() - Number(shown.at) >= 10 * 60_000)) return null;
+      const removed = fresh && Array.isArray(shown.removed) ? shown.removed : [];
+      if (!removed.length) return say(turn, "Какая именно реплика ушла, в последнем показе не записано. У старой записи текст не сохранился — восстановить его по счётчику не могу и угадывать не буду.");
+      return say(turn, `По сохранённому показу списка из него ушли эти реплики${shown.removedTotal > removed.length ? ` (первые ${removed.length} из ${shown.removedTotal})` : ""}:\n${removed.map(row => `• «${row.text}» — ${row.reason === "known" ? "теперь разбираю сама" : "продолжение разговора или вопрос на знание, а не пробел словаря"}`).join("\n")}`);
+    }
     if (asked.hint) {
       const listed = await taught.unheard({ limit: 200 }).then(rows => rows.some(row => row.text === cleanPhrase(asked.hint.when))).catch(() => false);
       if (listed) asked = { add: asked.hint };
@@ -4679,9 +4688,9 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
         row.p ? `Перед этим я сказала: «${row.p}»` : "Что я сказала перед этим, не записано: разговор с неё начался — или запись старше сборки 0.52.0.",
         row.a ? `Ответила: «${row.a}»` : "", "", "Кто это написал, я не записываю."].filter((line, index) => line || index === 3).join("\n"));
     }
-    const { rows, gone, dropped, waiting } = await unheardNow({ limit: 30 });
-    await store.set(UNHEARD_SHOWN_KEY, { at: now(), list: rows.map(row => row.text) }).catch(() => false);
-    const cleaned = goneWords(gone, dropped);
+    const { rows, gone, dropped, waiting, removed, failed } = await unheardNow({ limit: 30 });
+    await store.set(UNHEARD_SHOWN_KEY, { at: now(), list: rows.map(row => row.text), removed: removed.slice(0, 30), removedTotal: gone + dropped }).catch(() => false);
+    const cleaned = failed ? "Сверка не сохранилась: удаление реплик из списка не подтверждено. Повторите показ позже." : goneWords(gone, dropped);
     // В списке — только проверенное. Чего проверить не успела, не показывает, а называет числом (0.36.2).
     const later = waitingWords(waiting);
     if (!rows.length) {
@@ -4776,11 +4785,13 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
       if (await answersAlone(row.text, guest) || (OWNER > 0 && await answersAlone(row.text, OWNER))) { understood.add(row.text); known.push(row); }
       else { marked.add(row.text); checked.push(row.text); }
     }
-    if (known.length || stale.length || checked.length) await taught.sift({ drop: [...known, ...stale].map(row => row.text), mark: checked, build: BUILD });
+    const removed = [...known.map(row => ({ text: row.text, reason: "known" })), ...stale.map(row => ({ text: row.text, reason: "stale" }))];
+    const saved = known.length || stale.length || checked.length ? await taught.sift({ drop: removed.map(row => row.text), mark: checked, build: BUILD }) : 0;
+    const failed = saved !== removed.length;
     // Показывается только то, что эта сборка проверила и не поняла; непроверенное ждёт и называется числом.
     const proven = kept.filter(row => !understood.has(row.text) && (mine(row) || marked.has(row.text)));
     const waiting = kept.length - understood.size - proven.length;
-    return { rows: proven.slice(0, limit), gone: known.length, dropped: stale.length, waiting };
+    return { rows: proven.slice(0, limit), gone: failed ? 0 : known.length, dropped: failed ? 0 : stale.length, waiting, removed: failed ? [] : removed, failed };
   }
 
   // ── сама предлагает ответы для словаря (идея 128) ───────────────────────
@@ -8142,26 +8153,13 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
       `Память: ${memoryLine(await store.probe())}`,
       `Ключ модели: ${key ? "есть" : "не задан — думать нечем"}`,
       `Мозги: ${await brainsLine(key)}`,
-      ...(await spareLines(ctx, key)),
       `Способности: ${await bridgeLine()}`,
-      `Источники: ${await sourcesLine()}`,
+      "Источники и запасные модели: живая проверка не выполнялась; «проверь мозги» и /aidiag — отдельно.",
       `Рисование: ${await drawLine()}`,
       `Комната: ${await roomStatus()}`,
       `Будильник: ${await clockLine()}`,
     ];
     await notices.tell({ key: `build:${BUILD}`, text: lines.join("\n") });
-  }
-
-  /**
-   * Запасные провайдеры в самопроверке: живая проба, а не «настроен». Иначе о
-   * том, что запасной не работает, владелец узнал бы в день, когда кончился
-   * основной.
-   */
-  async function spareLines(ctx, apiKey) {
-    const spare = (await brains.all({ apiKey, model: config.AI_MODEL }).catch(() => [])).some(item => item.provider !== "main");
-    if (!spare) return [];
-    const rows = (await ai.probeBrains({ ctx, apiKey }).catch(() => [])).filter(row => row.provider !== "main");
-    return rows.map(row => `Запасной: ${probeLine(row)}`);
   }
 
   /** Утренняя весть: что было вчера. Тихий день без проблем — не новость. */
@@ -8589,7 +8587,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
       }
       if (command.name === "start") return ruled(await greeting(turn));
       if (command.name === "help") return ruled(await say(turn, helpLines(turn, command.rest)));
-      if (["status", "aidiag", "диагностика"].includes(command.name)) return diagnostic(turn);
+      if (["status", "aidiag", "диагностика"].includes(command.name)) return diagnostic(turn, { live: command.name !== "status" });
       if (/^(?:relationship|отношени[ея]|отношения)$/u.test(command.name)) return ruled(await answerRelationship(turn));
       if (command.name !== "ai") {
         // Любая другая косая черта: в группе молчим, чтобы не отвечать за чужие
@@ -9237,6 +9235,13 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
     if (kind === "none") return { ignored: true };
     const text = String(message?.text ?? message?.caption ?? "").trim();
 
+    // Аварийный маршрут только хозяину в личке, после отсечения ботов,
+    // двери и писем секретарю. Не ждёт фоновых дел и внешних проверок.
+    const emergency = parseCommand(text);
+    if (!dry && owner(message.from?.id) && message.chat.type === "private" && !message.forward_origin && !message.forward_date &&
+        ((parseIntent(text)?.intent === "status" && !(EXAM_ON && parseExam(text))) || (emergency?.name === "status" && !emergency.target))) {
+      return diagnostic({ message, ctx, dry, chatId, actorId: message.from.id, isPrivate: true, inGroup: false, extra: {} }, { live: false });
+    }
     if (!dry) await wake(ctx);
 
     // A channel post is either an event the heart should answer on its own, or

@@ -53,7 +53,7 @@ const deleted = () => calls("deleteMessage").filter(item => String(item.chat_id)
 test("часы Аи спешат на три минуты — сестра вопрос принимает, Аи принимает ответ", async () => {
   reset();
   const { h, seen } = pair({ ahead: 180_000 });
-  await h.onMessage(own("/status"), KEY);
+  await h.onMessage(own("/aidiag"), KEY);
   assert.match(last(OWNER), /Способности: мост открыт, Юи ответила за \d+ мс/u);
   assert.ok(seen.asked.length >= 1);
   for (const item of seen.asked) assert.equal(item.envelope.ttl, CLOCK_SLACK_MS, "срок вопроса — десять минут, а не одна");
@@ -67,7 +67,7 @@ test("часы Аи спешат на три минуты — сестра во�
 test("прочитанное из канала убирается: свой вопрос и ответ сестры; будильник и чужое — на месте", async () => {
   reset();
   const { h, seen } = pair();
-  await h.onMessage(own("/status"), KEY);
+  await h.onMessage(own("/aidiag"), KEY);
   await until(() => deleted().length >= seen.asked.length + seen.answers.length);
   assert.deepEqual(deleted(), [...seen.asked.map(item => item.id), ...seen.answers.map(item => item.id)].sort((a, b) => a - b), "убраны все вопросы и все ответы — и ничего больше");
   // Удар будильника (правка одного и того же поста) и просто пост в канале не удаляются.
@@ -88,7 +88,7 @@ test("прочитанное из канала убирается: свой во
   // Выключатель: с `BRIDGE_TIDY: false` канал остаётся как есть.
   reset();
   const kept = pair({ overrides: { BRIDGE_TIDY: false } });
-  await kept.h.onMessage(own("/status"), KEY);
+  await kept.h.onMessage(own("/aidiag"), KEY);
   assert.match(last(OWNER), /Юи ответила за \d+ мс/u);
   assert.deepEqual(deleted(), []);
 });
@@ -97,9 +97,9 @@ test("нет права удалять чужие посты — владеле�
   reset();
   sdk().failing.deleteMessage = Object.assign(new Error("Bad Request: message can't be deleted"), { code: 400 });
   const { h, later } = pair();
-  await h.onMessage(own("/status"), KEY);
+  await h.onMessage(own("/aidiag"), KEY);
   later(2 * 60_000); // вести уходят не чаще раза в минуту
-  await h.onMessage(own("/status"), KEY);
+  await h.onMessage(own("/aidiag"), KEY);
   await until(() => toOwner().some(item => /Где: Канал моста/u.test(item.text)));
   assert.ok(toOwner().some(item => /^Сбои: Канал моста — не могу убирать прочитанные сообщения Юи/mu.test(item.text)), "и в статусе это видно");
   const notice = toOwner().find(item => /Где: Канал моста/u.test(item.text)).text;
@@ -109,7 +109,7 @@ test("нет права удалять чужие посты — владеле�
   // Пятнадцать минут разницы: сестра отвечает «expired», а её ответ не проходит и по часам Аи.
   reset();
   const far = pair({ ahead: 15 * 60_000 });
-  await far.h.onMessage(own("/status"), KEY);
+  await far.h.onMessage(own("/aidiag"), KEY);
   assert.ok(far.seen.answers.every(item => item.result.code === "expired"));
   await until(() => toOwner().some(item => /Где: Мост/u.test(item.text)));
   assert.match(toOwner().find(item => /Где: Мост/u.test(item.text)).text, /ответ Юи не принят: время в нём расходится с моими часами на 9\d\d с — больше допуска в 10 минут/u);

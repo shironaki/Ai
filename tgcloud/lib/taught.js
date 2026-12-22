@@ -107,6 +107,8 @@ export function parseTeach(text) {
   if (LIST.test(bare)) return { list: true };
   if (UNHEARD_CLEAR.test(bare)) return { unheardClear: true };
   if (UNHEARD.test(bare)) return { unheard: true };
+  if (/^(?:какая|какие)\s+(?:реплика|реплики|фраза|фразы)\s+(?:ушла|ушли|исчезла|исчезли)(?:\s+из\s+списка)?$/iu.test(bare)) return { unheardGone: true };
+  if (/^что\s+за\s+(?:реплика|реплики|фраза|фразы)$/iu.test(bare)) return { unheardGone: true, loose: true };
   const row = bare.toLowerCase().match(UNHEARD_ROW);
   if (row) return { unheardRow: Number(row[1]) };
   const drop = bare.match(DROP);
@@ -327,7 +329,7 @@ export function createTaught({ store = null, now = () => Date.now(), random = Ma
       let removed = 0, touched = false;
       for (const key of gone) if (key in map) { delete map[key]; removed += 1; }
       if (build) for (const key of kept) if (key in map) { map[key] = { ...map[key], b: build, c: now() }; touched = true; }
-      if (removed || touched) await store.set(UNHEARD_KEY, { ...saved, map, at: now() });
+      if ((removed || touched) && !await store.set(UNHEARD_KEY, { ...saved, map, at: now() })) return 0;
       return removed;
     } catch { return 0; }
   }
