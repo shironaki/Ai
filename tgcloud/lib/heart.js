@@ -142,10 +142,11 @@ export function rightsFrames(facts = null) {
  * С 0.21.0 сердце говорит о новой сборке само — первым же сообщением; с 0.22.0
  * — сразу после публикации, не дожидаясь, пока ей кто-нибудь напишет.
  */
-export const BUILD = "0.76.33";
+export const BUILD = "0.76.34";
 
 /** Что изменилось в этой сборке — словами для владельца, не списком коммитов. */
 export const RELEASE_NOTES = Object.freeze([
+  "0.76.34 — исправила сохранение напоминаний: ошибка чтения больше не выглядит пустым списком, параллельные изменения не затирают друг друга. Смена времени карты/вопроса дня, вечернего вопроса и итогов — одной записью, без потери старого расписания при отказе. Отмена и удаление подтверждаются только после сохранения. Добавила знание о приливах и отливах; мимика — параллельно основному коду",
   "0.76.33 — исправила защиту настроек чата при сбоях: ошибка чтения больше не включает журнал, чтение его для модели, ролевые действия и приветствия. После восстановления перечитываю сохранённые запреты. Не обещаю стереть журнал или снять тишину, если база не подтвердила операцию. Новое знание — полярное сияние; детали мимики добавляются параллельно основной работе",
   "0.76.32 — добавила23направления взгляда18существующимпозам: теперь каждая из51поз с морганием умеет смотреть в сторону. У31позы есть обе стороны; прежние фигуры, улыбки и веки сохранены. Осталось20направлений и42поворота; не выдаю этот этап за завершение всех рисунков или всего проекта. Новое знание — зачем зрачки сужаются на свету",
   "0.76.31 — закончила путь изучения чата: по явной просьбе подробно разбираю доступную переписку по смыслу, показываю темы, предложения и вопросы только с проверенными исходными цитатами. Ответом на исходное сообщение можно записать предложение или вопрос с происхождением; решение по-прежнему подтверждает админ. По настройке админа отвечаю на одно короткое продолжение без имени в течение 90 секунд после моего ответа модели, пока никто не вмешался. Личную память в анализ не передаю, молча ничего не утверждаю и не записываю. Новое знание — турбулентность",
@@ -2053,7 +2054,8 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
       case "remind":
         return setReminder(turn, parsed.arg);
       case "reminders": {
-        const items = await reminders.list(actorId);
+        const items = await reminders.list(actorId).catch(() => null);
+        if (!items) return say(turn, "Не удалось прочитать напоминания: хранилище не отвечает. Пустым список не считаю.");
         if (!items.length) return say(turn, `Напоминаний у ${you(turn, "вас", "тебя")} нет. Поставить: «напомни через час …» или «напомни завтра в 9 …».`);
         return say(turn, ["Напоминания:", "", ...items.map((item, i) => `${i + 1}. ${whenText(item.at, zoneOf(turn))}${item.repeat?.kind ? ` (${REPEAT_LABEL[item.repeat.kind]})` : ""}${item.kind === "morning" ? " — побудка" : item.kind === "capsule" ? " — капсула времени" : ""}${item.kind === "daily" ? ` — ${DAILY_LABEL[item.text] ?? "рассылка"}${item.inGroup ? " в чате" : ""}` : item.kind === "habit" ? ` — привычка: ${item.text}` : item.kind === "birthday" ? " — день рождения" : item.text && item.kind !== "capsule" ? ` — ${item.text}` : ""}`), "", "Отменить: «отмени напоминание 2»."].join("\n"));
       }
@@ -2100,7 +2102,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
     if (!added.ok) {
       return say(turn, added.code === "too_many"
         ? `У ${you(turn, "вас", "тебя")} уже двадцать напоминаний — это мой предел. «Мои напоминания» покажет список, лишнее можно отменить.`
-        : added.code === "storage_unavailable" ? "Напоминание не сохранилось: хранилище не приняло запись. Владелец уже знает."
+        : added.code === "storage_unavailable" ? REMINDER_SAVE_ERROR
           : "Напоминание не сохранилось: их сейчас слишком много.");
     }
     pulse.bump("reminders");
@@ -2220,20 +2222,22 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
     const genitive = asked.what === "question" ? "вопроса дня" : "карты дня";
     if (asked.what === "card" && turn.inGroup) return say(turn, "Карта дня у каждого своя, в общий чат её не пришлёшь. В личке — «карта дня по утрам».");
     if (turn.inGroup && !(await fun.canManage(turn))) return say(turn, "Рассылку в чате включают и выключают его админы.");
-    const gone = await reminders.dropWhere(item => item.kind === "daily" && String(item.chatId) === String(turn.chatId) && item.text === asked.what);
+    const same = item => item.kind === "daily" && String(item.chatId) === String(turn.chatId) && item.text === asked.what;
     if (!asked.on) {
+      const gone = await reminders.dropWhere(same);
+      if (!gone.ok) return say(turn, REMINDER_CANCEL_ERROR);
       return say(turn, gone.removed.length ? `Хорошо, ${label} сама больше не присылаю. По просьбе — всегда.` : `Рассылки ${genitive} здесь и не было. По просьбе — «${label}».`);
     }
     const zone = zoneOf(turn);
     const clockText = `${String(asked.hour).padStart(2, "0")}:${String(asked.minute).padStart(2, "0")}`;
     const parsed = parseReminder(`напоминай каждый день в ${clockText} рассылка`, { now: now(), timeZone: zone });
     if (!parsed?.ok) return say(turn, "Не получилось поставить рассылку на это время.");
-    const added = await reminders.add({
+    const added = await reminders.replaceWhere(same, {
       userId: turn.actorId, chatId: turn.chatId, at: parsed.at, text: asked.what, threadId: turn.extra.message_thread_id ?? null,
       inGroup: turn.inGroup, repeat: parsed.repeat, kind: "daily", zone,
     });
     if (!added.ok) {
-      return say(turn, added.code === "too_many" ? `У ${you(turn, "вас", "тебя")} уже двадцать напоминаний — это мой предел. Лишнее можно отменить: «мои напоминания».` : "Рассылка не сохранилась: хранилище не приняло запись.");
+      return say(turn, added.code === "too_many" ? `У ${you(turn, "вас", "тебя")} уже двадцать напоминаний — это мой предел. Лишнее можно отменить: «мои напоминания».` : REMINDER_SAVE_ERROR);
     }
     const precision = await clockPrecision();
     const note = precision.kind === "minute" ? "" : " Точность зависит от того, как часто меня будят: могу опоздать, но не забуду.";
@@ -3054,6 +3058,9 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
         delivered = true;
       } catch { delivered = false; }
       const settled = await reminders.settle(item.id, delivered);
+      if (!settled.ok) {
+        try { await notices.report({ component: "storage", code: "reminder_settle", severity: "degraded", detail: "доставку напоминания не удалось сохранить; при следующем пробуждении возможен повтор" }); } catch { /* доставка важнее отчёта */ }
+      }
       if (settled.dropped) {
         try { await notices.report({ component: "telegram", code: "reminder_lost", severity: "degraded", detail: "напоминание не удалось доставить за три попытки" }); } catch { /* отчёт не важнее остальных напоминаний */ }
       }
@@ -3524,6 +3531,8 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
   }
 
   // ── вопрос вечера ────────────────────────────────────────────────────────
+  const REMINDER_SAVE_ERROR = "Хранилище не подтвердило запись напоминания. Перед повтором лучше проверить «мои напоминания»: запись могла сохраниться.";
+  const REMINDER_CANCEL_ERROR = "Не получилось отменить рассылку: хранилище не подтвердило удаление. Прежнее расписание не считаю снятым.";
   const eveningMailing = (userId) => (entry) => entry.kind === "daily" && entry.text === "evening" && String(entry.userId) === String(userId);
   /** «Задавай мне вопрос вечера [в 21:00]», «не задавай вопрос вечера» — в личке, по желанию человека. */
   async function eveningWords(turn, prompt) {
@@ -3531,8 +3540,9 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
     if (!asked) return null;
     if (turn.dry) return say(turn, "Разобрала бы это как «вопрос вечера» — репетиция, ничего не ставлю.");
     if (!turn.isPrivate) return say(turn, "Вопрос вечера — личное: я спрашиваю о любимом и пишу первой. Включается в личке.");
-    const gone = await reminders.dropWhere(eveningMailing(turn.actorId)).catch(() => ({ removed: [] }));
     if (!asked.on) {
+      const gone = await reminders.dropWhere(eveningMailing(turn.actorId));
+      if (!gone.ok) return say(turn, REMINDER_CANCEL_ERROR);
       await tastes.rest(turn.chatId, turn.actorId);
       return say(turn, gone.removed?.length ? "Хорошо, вопрос вечера больше не задаю. Вернуть — «задавай мне вопрос вечера»." : "Я его и не задавала. Включить — «задавай мне вопрос вечера».");
     }
@@ -3544,8 +3554,8 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
     const clockText = `${String(asked.hour).padStart(2, "0")}:${String(asked.minute).padStart(2, "0")}`;
     const parsed = parseReminder(`напоминай каждый день в ${clockText} рассылка`, { now: now(), timeZone: zone });
     if (!parsed?.ok) return say(turn, "Не получилось поставить вопрос на это время.");
-    const added = await reminders.add({ userId: turn.actorId, chatId: turn.chatId, at: parsed.at, text: "evening", repeat: parsed.repeat, kind: "daily", zone });
-    if (!added.ok) return say(turn, added.code === "too_many" ? `У ${you(turn, "вас", "тебя")} уже двадцать напоминаний — это мой предел. Лишнее можно отменить: «мои напоминания».` : "Не получилось запомнить: хранилище не отвечает.");
+    const added = await reminders.replaceWhere(eveningMailing(turn.actorId), { userId: turn.actorId, chatId: turn.chatId, at: parsed.at, text: "evening", repeat: parsed.repeat, kind: "daily", zone });
+    if (!added.ok) return say(turn, added.code === "too_many" ? `У ${you(turn, "вас", "тебя")} уже двадцать напоминаний — это мой предел. Лишнее можно отменить: «мои напоминания».` : REMINDER_SAVE_ERROR);
     return say(turn, `Хорошо: каждый вечер в ${clockText} — один вопрос о любимом, из того, чего я о ${you(turn, "вас", "тебе")} ещё не знаю. Ответить можно парой слов; «не знаю» — пропущу. Вопросы кончатся — перестану сама. Отменить — «не задавай вопрос вечера».`);
   }
 
@@ -3561,7 +3571,8 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
     // Ответили на давний вопрос, а ждёт уже другой, сегодняшний, — его ожидание не трогается.
     if (answer.stop || !waiting.direct || waiting.pending === kind.key) await tastes.rest(turn.chatId, turn.actorId);
     if (answer.stop) {
-      await reminders.dropWhere(eveningMailing(turn.actorId)).catch(() => null);
+      const gone = await reminders.dropWhere(eveningMailing(turn.actorId));
+      if (!gone.ok) return say(turn, REMINDER_CANCEL_ERROR);
       return say(turn, "Хорошо, вопрос вечера больше не задаю. Вернуть — «задавай мне вопрос вечера».");
     }
     // «Завтра спрошу ещё» — только если рассылка жива: ответить на старый вопрос можно и после «хватит».
@@ -5473,18 +5484,24 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
     if (settings.unavailable && asked.on !== false) return say(turn, CHAT_SETTINGS_ERROR);
     if (asked.on != null) {
       if (!(await fun.canManage(turn))) return say(turn, "Итоги дня в чате включают и выключают его админы.");
-      const gone = await reminders.dropWhere(item => item.kind === "daily" && String(item.chatId) === String(turn.chatId) && item.text === "summary");
-      if (!asked.on) return say(turn, gone.removed.length ? `Хорошо, сама итоги дня больше не подвожу. По просьбе — «${NAME}, итоги дня».` : `Я их сама и не подводила. По просьбе — «${NAME}, итоги дня».`);
-      if (settings.log === false) return say(turn, `Итоги я считаю по памяти чата, а её здесь выключили. Сначала — «${NAME}, запоминай чат».`);
+      const same = item => item.kind === "daily" && String(item.chatId) === String(turn.chatId) && item.text === "summary";
+      if (!asked.on) {
+        const gone = await reminders.dropWhere(same);
+        return say(turn, !gone.ok ? REMINDER_CANCEL_ERROR : gone.removed.length ? `Хорошо, сама итоги дня больше не подвожу. По просьбе — «${NAME}, итоги дня».` : `Я их сама и не подводила. По просьбе — «${NAME}, итоги дня».`);
+      }
+      if (settings.log === false) {
+        const gone = await reminders.dropWhere(same);
+        return say(turn, !gone.ok ? REMINDER_CANCEL_ERROR : `Итоги я считаю по памяти чата, а её здесь выключили. Сначала — «${NAME}, запоминай чат».`);
+      }
       const zone = zoneOf(turn);
       const clockText = `${String(asked.hour).padStart(2, "0")}:${String(asked.minute).padStart(2, "0")}`;
       const parsed = parseReminder(`напоминай каждый день в ${clockText} рассылка`, { now: now(), timeZone: zone });
       if (!parsed?.ok) return say(turn, "Не получилось поставить итоги на это время.");
-      const added = await reminders.add({
+      const added = await reminders.replaceWhere(same, {
         userId: turn.actorId, chatId: turn.chatId, at: parsed.at, text: "summary", threadId: turn.extra.message_thread_id ?? null,
         inGroup: true, repeat: parsed.repeat, kind: "daily", zone,
       });
-      if (!added.ok) return say(turn, added.code === "too_many" ? `У ${you(turn, "вас", "тебя")} уже двадцать напоминаний — это мой предел. Лишнее можно отменить: «мои напоминания».` : "Не получилось запомнить: хранилище не отвечает.");
+      if (!added.ok) return say(turn, added.code === "too_many" ? `У ${you(turn, "вас", "тебя")} уже двадцать напоминаний — это мой предел. Лишнее можно отменить: «мои напоминания».` : REMINDER_SAVE_ERROR);
       return say(turn, `Хорошо: итоги дня — каждый день в ${clockText}, в этом чате: сколько написали и кто был активнее. Считаю сообщения с текстом; стикеры и картинки без подписи — нет. Отменить — «${NAME}, не подводи итоги дня».`);
     }
     if (settings.log === false) return say(turn, `Этот чат я не запоминаю: так решили админы, и считать мне нечего. Включить — «${NAME}, запоминай чат».`);

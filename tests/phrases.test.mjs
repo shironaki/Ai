@@ -403,7 +403,7 @@ test("словарь 0.33.0: знания наизусть — меры, кал�
 test("словарь 0.33.0: блок знаний и у хозяина доходит до словаря — «выучи», уроки и настройки его не перехватывают", async () => {
   const ABOUT = ["ты учишься", "как тебя учить", "откуда ты знаешь", "ты обижаешься", "как с тобой подружиться", "почему ты устаешь", "ты читаешь файлы", "ты знаешь киблу", "ты напоминаешь о посте", "ты все записываешь"];
   const block = SECTIONS.filter(item => /^!?знание:/u.test(item.n) || ABOUT.includes(item.n));
-  assert.equal(block.length, 126, "125 прежних тем знаний и новая в 0.76.33");
+  assert.equal(block.length, 127, "126 прежних тем знаний и новая в 0.76.34");
   reset();
   const h = heart({ PHRASES: true, SOURCES: true, AI_MODELS: [] }, { now: () => NOON, random: () => 0 });
   const missed = [];
@@ -504,4 +504,15 @@ test("знание0.76.33: северное сияние — возбужден�
   for (const text of ["почему бывает северное сияние", "откуда берется полярное сияние", "почему сияние зеленое"]) assert.deepEqual(book.match(text), ["знание: полярное сияние"], text);
   const answer = book.pick("знание: полярное сияние", { level: "first", part: "день", isPrivate: true });
   assert.match(answer, /кислород/u); assert.match(answer, /азот/u);
+});
+
+
+test("знание0.76.34: приливы — разность притяжения, не только фазы Луны", async () => {
+  for (const text of ["почему бывают приливы и отливы", "как луна влияет на приливы", "почему высота прилива разная"]) assert.deepEqual(book.match(text), ["знание: приливы и отливы"], text);
+  const answer = book.pick("знание: приливы и отливы", { level: "first", part: "день", isPrivate: true });
+  assert.match(answer, /Лун/u); assert.match(answer, /Солнц/u); assert.match(answer, /берег/u);
+  for (const id of [5, OWNER]) {
+    reset(); await heart(ON, { now: () => NOON }).onMessage(message("почему бывают приливы и отливы", { id }), KEY);
+    assert.match(last(id), /Лун/u); assert.equal(chats().length, 0);
+  }
 });

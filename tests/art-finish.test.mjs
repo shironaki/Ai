@@ -23,7 +23,7 @@ test("185: у всех51поз с веками теперь есть насто�
   const art = await artCoverage();
   assert.equal(art.total, 70); assert.equal(art.blink, 51); assert.equal(art.smile, 51);
   assert.equal(art.gaze, 51); assert.deepEqual(art.missingGaze, []);
-  assert.equal(art.both, 35); assert.equal(art.missingDirections.length, 16);
+  assert.equal(art.both, 41); assert.equal(art.missingDirections.length, 10);
   assert.equal(art.missingTurns.length, 42);
   assert.equal(manifest.poses.flatMap(row => row.added).length, 23);
 });
