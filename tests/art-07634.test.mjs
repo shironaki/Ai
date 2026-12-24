@@ -19,8 +19,8 @@ for (const { name, original, patches, added } of manifest.poses) test(`185/0.76.
 test("185/0.76.34: шесть принятых деталей, остаток десять направлений и сорок два поворота", async () => {
   const art = await artCoverage();
   assert.deepEqual(manifest.poses.map(row => row.name).sort(), ["home-tea4", "home-work2", "pajama-tea2", "pajama-tea3", "tea4", "work2"]);
-  assert.equal(art.total, 70); assert.equal(art.blink, 51); assert.equal(art.smile, 51); assert.equal(art.gaze, 51); assert.equal(art.both, 41); assert.equal(art.turns, 24);
-  const missing = ["read2", "play", "tired2", "jealous", "home-read2", "home-play", "home-tired2", "home-jealous", "pajama-tired2", "hoodie-play"];
+  assert.equal(art.total, 70); assert.equal(art.blink, 51); assert.equal(art.smile, 51); assert.equal(art.gaze, 51); assert.equal(art.both, 44); assert.equal(art.turns, 24);
+  const missing = ["read2", "tired2", "jealous", "home-read2", "home-tired2", "home-jealous", "pajama-tired2"];
   assert.deepEqual(art.missingDirections.map(row => row.name).sort(), missing.sort());
   assert.ok(art.missingDirections.every(row => row.direction === "lookl"));
   assert.equal(art.missingTurns.length, 42);

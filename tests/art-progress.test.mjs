@@ -18,7 +18,7 @@ for (const { name, original, patches, added } of manifest.poses) test(`185/0.76.
 test("185/0.76.33: четыре реальные детали, восемь неверных генераций не засчитаны", async () => {
   const a = await artCoverage();
   assert.equal(a.total, 70); assert.equal(a.blink, 51); assert.equal(a.gaze, 51);
-  assert.equal(a.both, 41); assert.equal(a.missingDirections.length, 10); assert.equal(a.missingTurns.length, 42);
+  assert.equal(a.both, 44); assert.equal(a.missingDirections.length, 7); assert.equal(a.missingTurns.length, 42);
   assert.equal(manifest.poses.flatMap(row => row.added).length, 4);
-  for (const name of ["read2", "play", "tired2", "jealous", "pajama-tired2", "hoodie-play"]) assert.ok(a.missingDirections.some(row => row.name === name && row.direction === "lookl"), name);
+  for (const name of ["read2", "tired2", "jealous", "pajama-tired2"]) assert.ok(a.missingDirections.some(row => row.name === name && row.direction === "lookl"), name);
 });

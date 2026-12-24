@@ -1,0 +1,53 @@
+{
+  "base": "0.76.35",
+  "poses": [
+    {
+      "name": "home-play",
+      "original": {
+        "w": "3538a1ef2e113da64249eea7bd068b585ec7ce5df73b2d1e319d8c9bf47eb314",
+        "h": "bdc5d8a48c23897906b09a9a3680bd2e9c8b3121edbda36f949800f0959c8d55",
+        "cx": "aa0a2fdde2298920ebaddb062afd420b320c4ca6f3b6e5ee125001c9b7ac7d63",
+        "blink": "e1f041502837238427b48c0e002918fdd8ad598106d3916a4a4afda4565411e3",
+        "smile": "660cba1d39e30bb4ff483020c160e80776936eada1095258ba39c044a8c60cb3",
+        "lookr": "8b70ee058f2d729970c4474310cd63509ddd95f40d2eaa3559ba84322c0e002d",
+        "src": "79135b758c6d438432baff40a782524ca5863dbe7f48ffadc185f1d988bc88c5"
+      },
+      "patch": "5e09f7b557bcef4e93d7735a6bceb1cfbb6723765503a72855e2fd499c606bd0",
+      "added": [
+        "lookl"
+      ]
+    },
+    {
+      "name": "hoodie-play",
+      "original": {
+        "w": "0e12831a7047f759733b21f028525039607350b1b1b4fe904595427e72ea0d9b",
+        "h": "bdc5d8a48c23897906b09a9a3680bd2e9c8b3121edbda36f949800f0959c8d55",
+        "cx": "6669743c77ff5bb876bc7aa9cd5d54b997bee0bd5b6e1f86a1516feb574b0ff6",
+        "blink": "ab5a2e263c8317232974af251945e15b004b9bf0f11ab3afc62bcc3f87d3283c",
+        "smile": "03b4d1ec16e02b2bd6449e73ea812c55216d5d01ab374647c57573eb22af0aa4",
+        "lookr": "262d6f022ef513fbe597690628f6fc1e60079f0fd939126572b3c6338aa76add",
+        "src": "44d20f3445bd51d4e4dfdd8221f5fd1265b7c36bedfe31867e21320c4dfdaad9"
+      },
+      "patch": "d324fc71d34419ea73ec3d94b0a9206b262eaf2fa2705cab7c1344cad97dcca5",
+      "added": [
+        "lookl"
+      ]
+    },
+    {
+      "name": "play",
+      "original": {
+        "w": "0e12831a7047f759733b21f028525039607350b1b1b4fe904595427e72ea0d9b",
+        "h": "bdc5d8a48c23897906b09a9a3680bd2e9c8b3121edbda36f949800f0959c8d55",
+        "cx": "867b150056c0b7da94858ed7ac8e99eb54e4e687d95b1df950d611ecf8598b4b",
+        "blink": "20a6ea1385ecac67b3492213df0d2fb029632a8de2b4f5e748de2eaaa6c1605c",
+        "smile": "a0250420b24312409d0cf1e2f9d31138436239b0c86d8edc59450bfec6fd8e1f",
+        "lookr": "47532849cac0cd2af89875ca11b9504bbef16582abe0eb102a569fa29eff2b28",
+        "src": "151ba3e30a843c0a1e962ab935edc1c7d406094cf3904627bdd21950610edf68"
+      },
+      "patch": "e6b52eaf38c5c06c0a8d746b44f7543e9aaa910742f7dfe7756fb49bc7ee067f",
+      "added": [
+        "lookl"
+      ]
+    }
+  ]
+}

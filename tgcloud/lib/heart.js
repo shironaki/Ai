@@ -142,10 +142,11 @@ export function rightsFrames(facts = null) {
  * С 0.21.0 сердце говорит о новой сборке само — первым же сообщением; с 0.22.0
  * — сразу после публикации, не дожидаясь, пока ей кто-нибудь напишет.
  */
-export const BUILD = "0.76.35";
+export const BUILD = "0.76.36";
 
 /** Что изменилось в этой сборке — словами для владельца, не списком коммитов. */
 export const RELEASE_NOTES = Object.freeze([
+  "0.76.36 — объявление новой сборки переживает сбой подготовки, отправки и смену изолята: текст и состояние храню вместе с номером сборки, повторяю сохранённую весть обычным будильником. Одновременную отправку ограничивает двухминутная аренда; если подтверждение после отправки потерялось, возможен повтор. В статусе отличаю ожидание от ответа Telegram. Добавила знание о форме мыльного пузыря и три левых взгляда существующим позам",
   "0.76.35 — статус хозяину в личке отвечает без фонового пробуждения и внешних проб. Проверка сети — отдельно через /aidiag и «проверь мозги»; объявление обновления её не ждёт. На «какая реплика ушла из списка?» показываю сохранённые строки сверки без модели, а если старый текст не сохранился — не выдумываю. Телефон не считает пробуждение успешным при ошибке инструмента. Новое знание — что означает сетевой тайм-аут",
   "0.76.34 — исправила сохранение напоминаний: ошибка чтения больше не выглядит пустым списком, параллельные изменения не затирают друг друга. Смена времени карты/вопроса дня, вечернего вопроса и итогов — одной записью, без потери старого расписания при отказе. Отмена и удаление подтверждаются только после сохранения. Добавила знание о приливах и отливах; мимика — параллельно основному коду",
   "0.76.33 — исправила защиту настроек чата при сбоях: ошибка чтения больше не включает журнал, чтение его для модели, ролевые действия и приветствия. После восстановления перечитываю сохранённые запреты. Не обещаю стереть журнал или снять тишину, если база не подтвердила операцию. Новое знание — полярное сияние; детали мимики добавляются параллельно основной работе",
@@ -1598,6 +1599,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
       "🧪 Проверка сердца",
       // Первая строка — сборка: по ней видно, доехал ли код до живого бота.
       `Сердце: ${BUILD} · словом понимаю ${INTENTS.length} намерений`,
+      await announcementLine(),
       turn.dry ? "Провайдер: пробный запуск — живая проверка не выполнялась." : !live ? "Провайдер: живая проверка не выполнялась; /aidiag — проверка сети." : `Провайдер: ${probe.ok ? "отвечает" : `нет — ${probe.code ?? "ошибка"}`}`,
       `Хозяин: ${OWNER > 0 ? "это вы — узнаю" : "не задан — не узнаю никого"}`,
       `Модель: ${config.AI_MODEL}`,
@@ -8104,9 +8106,9 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
     // Всё, что не ушло в прошлый раз, уходит сейчас: владелец мог быть офлайн.
     try { await notices.flush(); } catch { /* следующее обновление повторит */ }
     if (!store.available) return;
-    if (announce && !buildChecked) {
+    if (!buildChecked) {
       buildChecked = true;
-      try { await announceBuild(ctx); } catch { buildChecked = false; }
+      try { await announceBuild(ctx, { allowNew: announce }); } catch { buildChecked = false; }
     }
     // Напоминания звонят при любом пробуждении: от будильника или от сообщения.
     try { await ring(); } catch { /* следующее пробуждение повторит */ }
@@ -8127,39 +8129,88 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
    * не нужно спрашивать /status, чтобы узнать, доехал ли код: сердце говорит
    * номер сборки, что изменилось и что показала самопроверка.
    */
-  async function announceBuild(ctx) {
+  const updateAnnouncement = (change) => store.update("heart:build", change, { strict: true, tries: 3 });
+  const validAnnouncement = (a) => a?.state === "pending" && typeof a.text === "string" && a.text.trim().length > 0 && a.text.length <= 3800
+    && Number.isFinite(a.leaseUntil) && a.leaseUntil >= 0 && Number.isSafeInteger(a.attempt) && a.attempt >= 0 && a.attempt < Number.MAX_SAFE_INTEGER;
+
+  async function announcementLine() {
+    if (!selfReports) return "Обновление: вести выключены.";
+    const seen = await store.getChecked("heart:build");
+    if (!seen.ok) return "Обновление: состояние отправки не удалось прочитать.";
+    if (seen.value?.build !== BUILD) return "Обновление: отметка этой сборки ещё не сохранена.";
+    const state = seen.value.announcement?.state;
+    if (state === "sent") return `Обновление: объявление принято Telegram ${whenWord(seen.value.announcement.at)}.`;
+    if (state === "pending" && !validAnnouncement(seen.value.announcement)) return "Обновление: запись объявления повреждена; отправку не подтверждаю.";
+    if (state === "pending") return "Обновление: объявление ожидает отправки; после оборванной попытки — повтор не раньше чем через две минуты.";
+    if (state === "prepare") return "Обновление: текст объявления ещё не подготовлен, попробую снова.";
+    return "Обновление: старая отметка без отдельного подтверждения доставки.";
+  }
+
+  async function announceBuild(ctx, { allowNew = true } = {}) {
     const seen = await store.getChecked("heart:build");
     if (!seen.ok) { buildChecked = false; return; }
-    if (seen.value?.build === BUILD) return;
-    const record = { build: BUILD, at: now(), from: seen.value?.build ?? null };
-    const claimed = seen.value == null ? await store.setIfAbsent("heart:build", record) : await store.compareSet("heart:build", seen.value, record);
-    // Не получилось записать — значит, другой изолят уже сказал.
-    if (!claimed) return;
-    // Номер записан всегда: по нему будильник узнаёт, та ли сборка его запустила.
-    if (!selfReports) return;
-    const key = await resolveKey(ctx);
-    // Заметки о сборках растут с каждой сборкой, а самопроверка — важнее их: короткий текст доходил одной частью, а
-    // с двадцатью двумя заметками шапка занимала 3483 знака из 3900, и «Комната» с «Будильником» уезжали во вторую
-    // часть, которую часть проверок не видела. Показываются свежие заметки: старые — в журнале.
-    const fresh = shortNotes(NOTES_IN_MESSAGE);
-    const lines = [
-      seen.value?.build ? `🤍 Хозяин, я обновилась: ${seen.value.build} → ${BUILD}.` : `🤍 Хозяин, я обновилась: теперь сборка ${BUILD}.`,
-      "",
-      "Что изменилось:",
-      ...fresh.map(line => `• ${line};`),
-      ...(RELEASE_NOTES.length > fresh.length ? [`(ещё ${RELEASE_NOTES.length - fresh.length} — в docs/JOURNAL.md)`] : []),
-      "",
-      "Самопроверка:",
-      `Память: ${memoryLine(await store.probe())}`,
-      `Ключ модели: ${key ? "есть" : "не задан — думать нечем"}`,
-      `Мозги: ${await brainsLine(key)}`,
-      `Способности: ${await bridgeLine()}`,
-      "Источники и запасные модели: живая проверка не выполнялась; «проверь мозги» и /aidiag — отдельно.",
-      `Рисование: ${await drawLine()}`,
-      `Комната: ${await roomStatus()}`,
-      `Будильник: ${await clockLine()}`,
-    ];
-    await notices.tell({ key: `build:${BUILD}`, text: lines.join("\n") });
+    let record = seen.value;
+    if (record?.build !== BUILD) {
+      if (!allowNew) { buildChecked = false; return; }
+      record = { build: BUILD, at: now(), from: record?.build ?? null,
+        ...(selfReports ? { announcement: { state: "prepare" } } : {}) };
+      const marked = await updateAnnouncement(current =>
+        JSON.stringify(current) === JSON.stringify(seen.value) ? record : null);
+      if (!marked) { buildChecked = false; return; }
+    }
+    // Старая отметка без announcement совместима: она уже считалась объявленной.
+    if (!selfReports || !record.announcement || record.announcement.state === "sent") return;
+    buildChecked = false;
+    if (record.announcement.state === "prepare") {
+      const key = await resolveKey(ctx);
+      // Заметки о сборках растут с каждой сборкой, а самопроверка — важнее их: короткий текст доходил одной частью, а
+      // с двадцатью двумя заметками шапка занимала 3483 знака из 3900, и «Комната» с «Будильником» уезжали во вторую
+      // часть, которую часть проверок не видела. Показываются свежие заметки: старые — в журнале.
+      const fresh = shortNotes(NOTES_IN_MESSAGE);
+      const lines = [
+        record.from ? `🤍 Хозяин, я обновилась: ${record.from} → ${BUILD}.` : `🤍 Хозяин, я обновилась: теперь сборка ${BUILD}.`,
+        "",
+        "Что изменилось:",
+        ...fresh.map(line => `• ${line};`),
+        ...(RELEASE_NOTES.length > fresh.length ? [`(ещё ${RELEASE_NOTES.length - fresh.length} — в docs/JOURNAL.md)`] : []),
+        "",
+        "Самопроверка:",
+        `Память: ${memoryLine(await store.probe())}`,
+        `Ключ модели: ${key ? "есть" : "не задан — думать нечем"}`,
+        `Мозги: ${await brainsLine(key)}`,
+        `Способности: ${await bridgeLine()}`,
+        "Источники и запасные модели: живая проверка не выполнялась; «проверь мозги» и /aidiag — отдельно.",
+        `Рисование: ${await drawLine()}`,
+        `Комната: ${await roomStatus()}`,
+        `Будильник: ${await clockLine()}`,
+      ];
+      const pending = { ...record, announcement: { state: "pending", text: lines.join("\n").slice(0, 3800), leaseUntil: 0, attempt: 0 } };
+      const saved = await updateAnnouncement(current =>
+        JSON.stringify(current) === JSON.stringify(record) ? pending : null);
+      if (!saved) return;
+      record = pending;
+    }
+    if (!validAnnouncement(record.announcement) || !(OWNER > 0)) return;
+    let claimed = null;
+    const leased = await updateAnnouncement(current => {
+      claimed = null;
+      if (current?.build !== BUILD || !validAnnouncement(current.announcement) || current.announcement.leaseUntil > now()) return null;
+      claimed = { ...current, announcement: { ...current.announcement, leaseUntil: now() + 120_000, attempt: (Number(current.announcement.attempt) || 0) + 1 } };
+      return claimed;
+    });
+    if (!leased || !claimed) return;
+    const settle = (announcement) => updateAnnouncement(current =>
+      current?.build === BUILD && JSON.stringify(current.announcement) === JSON.stringify(claimed.announcement)
+        ? { ...current, announcement } : null);
+    try {
+      const sent = await api.sendMessage({ chat_id: OWNER, text: claimed.announcement.text });
+      if (!Number.isInteger(sent?.message_id) || sent.message_id <= 0) return;
+      buildChecked = await settle({ state: "sent", at: now() });
+    } catch {
+      // Текст уже в той же записи, что и BUILD. Ошибка отправки не теряет его
+      // вместе с памятью изолята; следующий вход повторит без внешних проб.
+      await settle({ ...claimed.announcement, leaseUntil: 0 });
+    }
   }
 
   /** Утренняя весть: что было вчера. Тихий день без проблем — не новость. */

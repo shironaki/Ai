@@ -403,7 +403,7 @@ test("словарь 0.33.0: знания наизусть — меры, кал�
 test("словарь 0.33.0: блок знаний и у хозяина доходит до словаря — «выучи», уроки и настройки его не перехватывают", async () => {
   const ABOUT = ["ты учишься", "как тебя учить", "откуда ты знаешь", "ты обижаешься", "как с тобой подружиться", "почему ты устаешь", "ты читаешь файлы", "ты знаешь киблу", "ты напоминаешь о посте", "ты все записываешь"];
   const block = SECTIONS.filter(item => /^!?знание:/u.test(item.n) || ABOUT.includes(item.n));
-  assert.equal(block.length, 128, "127 прежних тем знаний и новая в 0.76.35");
+  assert.equal(block.length, 129, "128 прежних тем знаний и новая в 0.76.36");
   reset();
   const h = heart({ PHRASES: true, SOURCES: true, AI_MODELS: [] }, { now: () => NOON, random: () => 0 });
   const missed = [];
@@ -525,5 +525,14 @@ test("знание0.76.35: тайм-аут не доказывает, что о�
   for (const id of [5, OWNER]) {
     reset(); await heart(ON, { now: () => NOON }).onMessage(message(text, { id }), KEY);
     assert.match(last(id), /ответ/u); assert.equal(chats().length, 0);
+  }
+});
+
+test("знание0.76.36: мыльный пузырь и поверхностное натяжение", async () => {
+  const text = "почему мыльный пузырь круглый";
+  assert.deepEqual(book.match(text), ["знание: форма мыльного пузыря"]);
+  for (const id of [5, OWNER]) {
+    reset(); await heart(ON, { now: () => NOON }).onMessage(message(text, { id }), KEY);
+    assert.match(last(id), /натяжени/u); assert.match(last(id), /сфер/u); assert.equal(chats().length, 0);
   }
 });
