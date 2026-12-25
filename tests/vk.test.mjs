@@ -133,3 +133,17 @@ test("0.73.0: человек, связавший площадки в Telegram, �
   assert.match(String(sent.at(-1).text), /и в Telegram/u, "в ВК она помнит, что человек писал и в Telegram");
   assert.doesNotMatch(String(sent.at(-1).text), /тот же разговор/u);
 });
+
+test("37: sendMessage для сердца выбрасывает отказ и возвращает настоящий номер VK", async () => {
+  let broken = true;
+  const vk = createVk({ token: "fixture", groupId: 99, api: { send: async () => { if (broken) throw Error("offline"); return 41; } } });
+  await assert.rejects(vk.sendMessage({ chat_id: 5, text: "ответ" }));
+  broken = false; assert.deepEqual(await vk.sendMessage({ chat_id: 5, text: "ответ" }), { message_id: 41 });
+  const { readFileSync } = await import("node:fs");
+  assert.match(readFileSync(new URL("../scripts/vk-bot.mjs", import.meta.url), "utf8"), /sendMessage: vk\.sendMessage/u);
+});
+
+for (const result of [null, 0, {}, { message_id: -1 }]) test(`37: sendMessage ВК не подтверждает неизвестный результат ${JSON.stringify(result)}`, async () => {
+  const vk = createVk({ token: "fixture", groupId: 99, api: { send: async () => result } });
+  await assert.rejects(vk.sendMessage({ chat_id: 5, text: "ответ" }));
+});

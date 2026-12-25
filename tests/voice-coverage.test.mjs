@@ -60,7 +60,7 @@ test("0.76.13: шесть улыбок и четыре взгляда сущес
   assert.equal(art.smile, 51);
   assert.equal(art.gaze, 51);
   assert.equal(art.both, 44);
-  assert.equal(art.turns, 24);
+  assert.equal(art.turns, 26);
   for (const name of ["tired2", "home-tired2", "pajama-tired2", "hoodie-tea", "hoodie-read", "hoodie-work"]) assert.ok(!art.missingSmile.includes(name));
   for (const name of ["tea4", "home-tea4", "play", "home-play"]) assert.ok(!art.missingGaze.includes(name));
 });
@@ -81,7 +81,7 @@ test("0.76.14: все моргающие позы улыбаются; каждо
   assert.equal(art.smile, art.blink);
   assert.equal(art.missingDirections.length, 7);
   assert.equal(new Set(art.missingDirections.map(item => `${item.name}/${item.direction}`)).size, 7);
-  assert.equal(art.missingTurns.length, 42);
+  assert.equal(art.missingTurns.length, 40);
   assert.ok(!art.missingTurns.some(name => name.endsWith("walk")));
   assert.ok(!art.missingDirections.some(item => item.name === "home-tea4" && item.direction === "lookl"));
   assert.ok(!art.missingDirections.some(item => item.name === "home-tea4" && item.direction === "lookr"));

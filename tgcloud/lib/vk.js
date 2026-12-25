@@ -155,7 +155,7 @@ export function createVk({ token = "", groupId = 0, api = null } = {}) {
       for (const part of parts.length ? parts : [""]) {
         last = await api.send({ access_token: token, peer_id: peer, message: part, random_id: nextId(), ...rest });
       }
-      return { ok: true, messageId: last?.message_id ?? null, parts: Math.max(1, parts.length) };
+      return { ok: true, messageId: Number.isSafeInteger(last) ? last : last?.message_id ?? null, parts: Math.max(1, parts.length) };
     } catch {
       return { ok: false, code: "send_failed" };
     }
@@ -163,6 +163,13 @@ export function createVk({ token = "", groupId = 0, api = null } = {}) {
 
   return {
     heard, answer, partsOf,
+    // Сердце ждёт исключение при отказе, а не {ok:false}: иначе оно удаляло
+    // отложенный вопрос как доставленный. answer для прочих вызовов прежний.
+    sendMessage: async ({ chat_id, text }) => {
+      const result = await answer({ peerId: chat_id, text });
+      if (!result.ok || !Number.isSafeInteger(result.messageId) || result.messageId <= 0) throw Error("VK send unconfirmed");
+      return { message_id: result.messageId };
+    },
     group,
     /** Строка подтверждения Callback API: её ВК ждёт дословно. */
     confirm: (code = "") => String(code ?? ""),

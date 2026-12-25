@@ -142,10 +142,11 @@ export function rightsFrames(facts = null) {
  * С 0.21.0 сердце говорит о новой сборке само — первым же сообщением; с 0.22.0
  * — сразу после публикации, не дожидаясь, пока ей кто-нибудь напишет.
  */
-export const BUILD = "0.76.36";
+export const BUILD = "0.76.37";
 
 /** Что изменилось в этой сборке — словами для владельца, не списком коммитов. */
 export const RELEASE_NOTES = Object.freeze([
+  "0.76.37 — отложенный вопрос больше не удаляю до отправки ответа: он остаётся в памяти под двухминутной арендой и переживает обрыв изолята. Отказ записи не называю переполнением, неизвестное состояние очереди — пустотой. После потери подтверждения возможен повтор; удаление данных отменяет и взятый вопрос. ВК больше не скрывает отказ отправки от сердца. Добавила знание о скороварке и два поворота головы прежним вечерним позам",
   "0.76.36 — объявление новой сборки переживает сбой подготовки, отправки и смену изолята: текст и состояние храню вместе с номером сборки, повторяю сохранённую весть обычным будильником. Одновременную отправку ограничивает двухминутная аренда; если подтверждение после отправки потерялось, возможен повтор. В статусе отличаю ожидание от ответа Telegram. Добавила знание о форме мыльного пузыря и три левых взгляда существующим позам",
   "0.76.35 — статус хозяину в личке отвечает без фонового пробуждения и внешних проб. Проверка сети — отдельно через /aidiag и «проверь мозги»; объявление обновления её не ждёт. На «какая реплика ушла из списка?» показываю сохранённые строки сверки без модели, а если старый текст не сохранился — не выдумываю. Телефон не считает пробуждение успешным при ошибке инструмента. Новое знание — что означает сетевой тайм-аут",
   "0.76.34 — исправила сохранение напоминаний: ошибка чтения больше не выглядит пустым списком, параллельные изменения не затирают друг друга. Смена времени карты/вопроса дня, вечернего вопроса и итогов — одной записью, без потери старого расписания при отказе. Отмена и удаление подтверждаются только после сохранения. Добавила знание о приливах и отливах; мимика — параллельно основному коду",
@@ -1591,7 +1592,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
     const taughtCount = PHRASES ? await taught.count().catch(() => 0) : 0;
     const [today, study, waiting, unknown, learnt] = await Promise.all([
       pulse.day().catch(() => ({})), lessons.stats().catch(() => ({ active: 0, proposed: 0 })),
-      queue.size().catch(() => 0), store.get("heart:unknown:v1").catch(() => null),
+      queue.size().catch(() => null), store.get("heart:unknown:v1").catch(() => null),
       knowledge.stats().catch(() => ({ docs: 0, parts: 0, notes: 0, personal: 0 })),
     ]);
     const asked = Array.isArray(unknown?.items) ? unknown.items.length : 0;
@@ -1622,7 +1623,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
       `События: ${events.KINDS.join(", ")} — не чаще раза в ${Math.round(events.cooldownMs / 60_000)} мин`,
       `Уроки: ${study.active} ${plural(study.active, "активный", "активных", "активных")}${study.proposed ? ` · ждут вашего слова: ${study.proposed}` : ""}${asked ? ` · не знала ответа: ${asked}` : ""}`,
       STUDY ? `Знания: документов — ${learnt.docs}${learnt.parts ? ` (${learnt.parts} ${plural(learnt.parts, "часть", "части", "частей")})` : ""} · узнала сама — ${learnt.notes + learnt.personal}${learnt.docs + learnt.notes + learnt.personal ? "" : " · «выучи» — дать документ; находки копятся сами, когда ищу"}` : "",
-      `Сегодня: ${pulse.lines(today).join("; ")}${waiting ? `; в очереди: ${waiting}` : ""}`,
+      `Сегодня: ${pulse.lines(today).join("; ")}${waiting == null ? "; очередь: состояние недоступно" : waiting ? `; в очереди: ${waiting}` : ""}`,
       await incidentLine(),
     ].filter(Boolean);
     // A rehearsal must not send the screen either: the caller asked what the
@@ -6707,6 +6708,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
     const { actorId } = turn;
     const done = await Promise.all([
       reminders.wipe(actorId).then(result => result.ok).catch(() => false),
+      queue.dropWhere(item => String(item.userId) === String(actorId)).catch(() => false),
       memory.clear(actorId, { inGroup: false }).then(result => result.ok).catch(() => false),
       store.memory.clearUser({ userId: actorId }).catch(() => false),
       personal.wipe(actorId).then(result => result.ok).catch(() => false),
@@ -7303,6 +7305,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
           ? `${worn ?? "Я выдохлась: мысли на сегодня кончились."} Вопрос я записала и отвечу сама, как только отдохну${when}.`
           : "Сейчас не получается связаться с моделью. Вопрос я записала и отвечу сама, как только связь вернётся.");
       }
+      if (pushed.code === "storage_unavailable") return say(turn, `Сейчас мне нечем думать, и вопрос не удалось сохранить. ${you(turn, "Напишите", "Напиши")} чуть позже.`);
       return say(turn, `Сейчас мне нечем думать, а отложенных вопросов уже много. ${you(turn, "Напишите", "Напиши")} чуть позже.`);
     }
     pulse.bump("failed");
@@ -8387,21 +8390,24 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
     const turn = {
       message: { message_id: item.messageId }, ctx, dry: false,
       chatId: item.chatId, actorId: item.userId, chatType: item.isPrivate ? "private" : "supergroup",
-      inGroup: !item.isPrivate, isPrivate: item.isPrivate, name: item.name, extra: {}, manner, seen: null, delivered: false,
+      inGroup: !item.isPrivate, isPrivate: item.isPrivate, name: item.name, extra: {}, manner, seen: null, delivered: false, deferred: true,
     };
     // Ответ приходит ответом на тот самый вопрос — и в личке тоже.
     if (item.messageId != null) turn.extra.reply_parameters = { message_id: item.messageId, allow_sending_without_reply: true };
     if (item.threadId != null) turn.extra.message_thread_id = item.threadId;
     const { answer, context, facts } = await talk(turn, item.prompt, { lateMs: now() - Number(item.at), deferred: true });
     if (answer.ok) {
+      // Модель могла думать дольше аренды: устаревший работник не начинает отправку.
+      if (!await queue.owns(item)) return;
       const sent = await say(turn, answer.text);
-      if (sent.ok) { pulse.bump("late"); await remember(turn, item.prompt, answer, context, facts); }
+      if (sent.ok && Number.isSafeInteger(sent.messageId) && sent.messageId > 0 && await queue.settle(item)) { pulse.bump("late"); await remember(turn, item.prompt, answer, context, facts); }
+      // При отказе/неизвестном исходе транспорта вопрос остаётся под арендой.
       return;
     }
     // 0.76.0, хвост: попытка тоже ждёт названного срока — иначе каждый удар будильника получал новый 429, и
     // обещанное «ответ придёт сам» не наступало до первого сообщения человека.
     if (answer.transient) await queue.giveBack(item, { after: Number(answer.retryAt) || 0 });
-    else pulse.bump("dropped");
+    else if (await queue.settle(item)) pulse.bump("dropped");
   }
 
   /**
@@ -8486,7 +8492,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
     try { await pulse.commit(); } catch { /* счётчики не важнее */ }
     return {
       ok: true, code: "tick", build: BUILD,
-      queue: await queue.size().catch(() => 0), reminders: await reminders.size().catch(() => 0),
+      queue: await queue.size().catch(() => null), reminders: await reminders.size().catch(() => 0),
       // Принят ли адрес страницы мини-приложения: по этой строке в журнале телефона видно, узнала ли она о комнате.
       ...(pageKept == null ? {} : { page: pageKept }),
     };
@@ -9396,7 +9402,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
       events: { kinds: events.KINDS, cooldownMin: Math.round(events.cooldownMs / 60_000), maxPerDay: events.maxPerDay },
       incidents: { recent, pending: await notices.pending(), ownerKnown: notices.ownerKnown },
       lessons: await lessons.stats().catch(() => null),
-      queue: await queue.size().catch(() => 0),
+      queue: await queue.size().catch(() => null),
       today: await pulse.day().catch(() => ({})),
     };
   }
@@ -9456,6 +9462,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
     // Отрицательный срок — «всё, что есть», включая записанное в эту же секунду.
     for (const prefix of CHAT_FAMILIES) await store.sweep(`${prefix}${chatId}:`, -DAY).catch(() => false);
     await reminders.dropWhere(item => String(item.chatId) === String(chatId)).catch(() => null);
+    await queue.dropWhere(item => String(item.chatId) === String(chatId)).catch(() => false);
     await dropChat(chatId).catch(() => false);
   }
 

@@ -471,7 +471,9 @@ test("очередь отложенных вопросов знает грани
   const first = await queue.take();
   assert.equal(first.item.prompt, "а");
   await queue.giveBack(first.item);
-  assert.equal((await queue.take()).item.prompt, "а", "вернули — снова первый");
+  const again = (await queue.take()).item;
+  assert.equal(again.prompt, "а", "вернули — снова первый");
+  assert.equal(await queue.settle(again), true, "снять можно только подтверждённый ответ");
   at += DAY + 1;
   assert.deepEqual(await queue.take(), { item: null, dropped: 2 }, "вчерашний вопрос уже не вопрос");
 });

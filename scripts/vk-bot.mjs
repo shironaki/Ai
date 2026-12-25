@@ -121,7 +121,7 @@ const heart = createHeart({
   db,
   // `chat_id` сердца — это `peer_id` ВК: транспорт и сердце сходятся без перевода.
   api: {
-    sendMessage: async (params) => { await vk.answer({ peerId: params.chat_id, text: params.text }); return { message_id: 0 }; },
+    sendMessage: vk.sendMessage,
     // «Печатает…» (0.72.18): ВК умеет `messages.setActivity` — точка в заголовке беседы, пока она думает.
     setActivity: async (params) => { await method("messages.setActivity", { peer_id: params.chat_id, type: "typing", group_id: groupId }, { post: true }); return true; },
   },
