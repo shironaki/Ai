@@ -7,7 +7,7 @@
 import { PARTS, HER_POSES, HER_SPRITES, CAT_SHAPES, CAT_PLACES, THINGS } from "./scene.js";
 
 /** Номер страницы: растёт, когда страница меняется. Виден внизу — по нему понятно, не открылась ли старая копия. */
-export const PAGE = "33";
+export const PAGE = "51";
 export const CARE = Object.freeze(["pet", "feed", "play", "tea", "water"]);
 /** Свет страницы под рисунок: утром и днём — светлая, вечером и ночью — тёмная. */
 export const LIGHTS = Object.freeze({ "утро": "day", "день": "day", "вечер": "evening", "ночь": "night" });
@@ -256,7 +256,14 @@ export function glowOf(clock, light) {
 function clockOf(raw, at, step = 0) {
   // `step` (0.48.0) — через сколько сменится шаг её дня или место Байта: страница спросит комнату в ближайший из сроков.
   const left = Math.min(...[Number(raw?.left), Number(step)].filter(value => Number.isFinite(value) && value > 0));
-  return Number.isFinite(left) ? { left: Math.min(left, 24 * 3_600_000), at, day: text(raw?.day, 10) } : null;
+  // `hours` (0.76.0): названный человеком час подъёма и сна — витрина ложится в него, а не в свои одиннадцать.
+  // `Number(null)` — это 0, поэтому «не назван» проверяется до числа: иначе пустое поле стало бы полуночью.
+  const minute = (value) => (value == null ? null : Number.isFinite(Number(value)) && Number(value) >= 0 && Number(value) < 1440 ? Math.round(Number(value)) : null);
+  const hours = raw && typeof raw === "object" && (minute(raw.hours?.wake) != null || minute(raw.hours?.bed) != null)
+    ? { ...(minute(raw.hours?.wake) != null ? { wake: minute(raw.hours.wake) } : {}), ...(minute(raw.hours?.bed) != null ? { bed: minute(raw.hours.bed) } : {}) } : null;
+  return Number.isFinite(left)
+    ? { left: Math.min(left, 24 * 3_600_000), at, day: text(raw?.day, 10), ...(hours ? { hours } : {}) }
+    : hours ? { left: 10 * 60_000, at, day: text(raw?.day, 10), hours } : null;
 }
 const wardrobeOf = (raw) => (raw && typeof raw === "object" && (text(raw.leave) || text(raw.back)) ? { leave: text(raw.leave), back: text(raw.back) } : null);
 function doneOf(raw) {
@@ -616,7 +623,9 @@ const DEMO_DAY = Object.freeze([
   [17, "дело", [["dust", "Смахиваю пыль метёлкой: полка, рамка, ВАЛЛ-И. Байт чихает из солидарности."], ["sort", "Раскладываю книги: стопка в руке, остальные — по росту. По алфавиту скучно."]]],
   [18, DEMO_HER["вечер"][0], DEMO_HER["вечер"][1]],
   // Дрёма — тройкой: ключ, шаги и поза в кресле (спред пары третий элемент теряет).
-  [22, DEMO_HER["дрёма"][0], DEMO_HER["дрёма"][1], DEMO_HER["дрёма"][2]],
+  // Дрёма — с половины одиннадцатого (0.76.6): так её зовёт сердце (`dayPlan`: `22*60 + 30 + late`), и тест
+  // 0.72.11 зовётся «в половине одиннадцатого», а блок стоял на 22:00 — витрина засыпала на полчаса раньше комнаты.
+  [22.5, DEMO_HER["дрёма"][0], DEMO_HER["дрёма"][1], DEMO_HER["дрёма"][2]],
   [23, DEMO_HER["ночь"][0], DEMO_HER["ночь"][1]],
 ]);
 /** Байт на витрине при её занятии: она насыпает корм в миску — он ждёт рядом (0.57.0); она спит — он спит у неё под боком. */
@@ -711,9 +720,51 @@ export function demoLook(hour = 12, params = {}) {
   // Час назван в адресе (`part`) или минута не названа (тесты, снимки) — её занятие по часу, как раньше. Иначе — её
   // день по часам устройства (0.48.0): эпизод по часу, шаг по минуте; страница сверится, когда шаг сменится (`step`).
   const minute = Number(params.minute ?? NaN), timed = Number.isFinite(minute) && !PARTS.includes(params.part);
-  const block = [...DEMO_DAY].reverse().find(([from]) => from <= hour) ?? DEMO_DAY[0];
+  // 0.76.0, хвост витрины: час сна, названный человеком («желай спокойной ночи в 0:30»), сдвигает её вечер и сон
+  // и на странице без Telegram — так же, как у сердца (`dayPlan`): вечер и дрёма прижимаются, сон наступает в
+  // названную минуту. Не назван — как раньше: одиннадцать. Час, названный в адресе (`part`), сильнее.
+  // Названный час сна: вечерний (21:30–23:50) или за полночь (0:00–12:00 — как у сердца, до полудня следующего дня).
+  // После полуночи он лежит «ниже» полуночи: 0:30 — это и есть после 23:00, поэтому сутки ниже считаются с продолжением.
+  // `hours: { wake: null, bed: 30 }` — законный вид: сердце не назвало подъём и опускает опустевшее поле. Проверять
+  // «пусто» до `Number`: `Number(null)` — это 0, и «сон не назван» стал бы «соном в полночь» (та же мина, что в
+  // `clockOf`, — 0.76.4).
+  // Полдень и раньше — не названный час, а путаница: сердце такой час прижимает к своему вечеру (`BED_SPAN`), и
+  // витрина делает то же самое (0.76.4, найдено при проверке краёв). Верхняя граница — «без десяти полночь»: позже
+  // это уже утро, как у сердца.
+  // 0.76.7: названный подъём. Сердце шлёт `hours.wake`, а витрина поле читала и выбрасывала: при «утро в 10:00»
+  // вставала в 7:00, при 5:00 — спала до семи.
+  const wakeRaw = params.hours?.wake, wakeWas = wakeRaw == null || wakeRaw === "" ? NaN : Number(wakeRaw);
+  const wakeNamed = Number.isFinite(wakeWas) && wakeWas >= 0 && wakeWas < 12 * 60 ? wakeWas : null;
+  const bedRaw = params.hours?.bed, bedWas = bedRaw == null || bedRaw === "" ? NaN : Number(bedRaw);
+  // Сутки те же, что у `at`: часы нормируются, поэтому 0:30 и 1470 (24:30 у сердца) — одно и то же.
+  const bed = Number.isFinite(bedWas) ? ((bedWas % (24 * 60)) + 24 * 60) % (24 * 60) : NaN;
+  const named = !Number.isFinite(bed) ? null
+    // Час вне вечера и до полудня — уже следующие сутки; полдень (12:00) — ещё эти, и он прижимается к вечеру, как у
+    // сердца (`BED_SPAN`). Иначе «сон в 12:00» уезжал бы в день, а у сердца он сбрасывается к обычному вечеру.
+    // 0.76.6: нижняя граница — 21:00, как у сердца после 0.76.5 (`bedNamed`). Раньше витрина отбрасывала
+    // 21:00–21:29 как «не названный час», а сердце его уже исполняло: в 22:00 она спала в комнате и сидела
+    // с чаем на витрине. Порог один — конец вечера.
+    : bed > 12 * 60 && bed < 21 * 60 ? null
+      : bed < 12 * 60 ? (bed < 2 * 60 ? bed + 24 * 60 : null) : Math.min(bed, 23 * 60 + 50);
+  // Минуты от полуночи; после полуночи — с продолжением суток: 0:30 идёт после 23:00, а не до. Минута входит в час
+  // (0.76.4, найдено на краях): без неё в 23:55 ещё был «уют», хотя сон назван в 23:50.
+  const at = (hour < 5 ? 24 * 60 : 0) + hour * 60 + (Number.isFinite(minute) && minute > 0 && minute < 60 ? Math.floor(minute) : 0);
+  // Вечер и дрёма сдвигаются ровно на столько, на сколько сдвинут сон; ночь (23:00) — на названную минуту.
+  // `DEMO_DAY` считает в часах, а `at` — в минутах: переводим часы в минуты, чтобы 14:00 не оказалось после 23:00.
+  const late = named != null ? named - 23 * 60 : 0;
+  const when = (from) => {
+    // Подъём (0.76.7): до названного часа — сон, после — её день, как у сердца.
+    if (wakeNamed != null && from < 8) return from === 0 ? 0 : wakeNamed;
+    const hour = from >= 18 && named != null ? from + late / 60 : from;
+    return from >= 23 && named != null ? named : Math.round(hour * 60);
+  };
+  const block = ([...DEMO_DAY].reverse().find(([from]) => when(from) <= at)) ?? DEMO_DAY[0];
+  // Пока она не встала — сон: иначе блок «утро» (8:00) перебил бы названный подъём в 10:00 (0.76.7).
+  const asleep = wakeNamed != null && at < wakeNamed;
   // Третий элемент (0.72.11) — мимика состояния с одним шагом: у «дрёмы» — «клюёт носом», как у сердца.
-  const [key, steps, face] = PARTS.includes(params.part) ? DEMO_HER[part] : [block[1], block[2], block[3]];
+  const [key, steps, face] = PARTS.includes(params.part) ? DEMO_HER[part]
+    : asleep ? [DEMO_HER["ночь"][0], DEMO_HER["ночь"][1]]
+    : [block[1], block[2], block[3]];
   const dozing = face === "drowsy";
   const from = timed && !dozing ? Math.floor(((hour - block[0]) * 60 + minute) / 10) % steps.length : 0;
   const beats = [...steps.slice(from), ...steps.slice(0, from)];
@@ -731,7 +782,7 @@ export function demoLook(hour = 12, params = {}) {
     ok: true, do: "look", build: "", owner: true, kinds: [...BREWS], open: params.open === "1", ...(params.wind === "1" || params.wind === "2" ? { wind: Number(params.wind) } : {}),
     ...(timed ? { step: Math.max(3_000, Math.round((10 - (minute % 10)) * 60_000)) } : {}),
     ...(timed && block[0] === 13 && (hour - 13) * 60 + minute < 25 ? { offer: { id: "витрина", kind: "tea", text: DEMO_OFFER } } : {}),
-    clock: { hour, part, ...(PARTS.includes(params.light) ? { light: params.light } : {}), ...(left > 0 ? { left } : {}), ...(Number(params.glow) > 0 ? { lightLeft: Number(params.glow) * 60_000 } : {}) }, greet: DEMO_NOTE, window: sky === "rain" ? DEMO_RAIN[part] : DEMO_WINDOW[sky], sky,
+    clock: { hour, part, ...(named != null ? { hours: { wake: null, bed: bed % 1440 } } : {}), ...(PARTS.includes(params.light) ? { light: params.light } : {}), ...(left > 0 ? { left } : {}), ...(Number(params.glow) > 0 ? { lightLeft: Number(params.glow) * 60_000 } : {}) }, greet: DEMO_NOTE, window: sky === "rain" ? DEMO_RAIN[part] : DEMO_WINDOW[sky], sky,
     wardrobe: DEMO_WARDROBE[wearAt(part, "", hour)],
     her: { pose: fixed ? params.her : beats[0][0], key: params.key ?? key, line: fixed ? "" : beats[0][1], beats: fixed || params.key || dozing ? [] : beats.map(([pose, line]) => ({ pose, line })), ...(dozing && !fixed && !params.key ? { face: "drowsy" } : {}), wear: demoWearOf(part, fixed ? params.her : beats[0][0], hour), ...(steady && !fixed && !params.key ? { steady: true } : {}) },
     // Гроза (0.46.0): Байт под пледом, наружу один хвост, — как у сердца (запас «+комната:байт:гроза»).
@@ -800,6 +851,44 @@ export function demoQuiet(state) {
  * Что предложит кнопка «Надеть …» (0.70.0, пижама с облаками): куртка → свитер → пижама → куртка. Пижама — вечером и
  * ночью: днём после свитера идёт куртка. Имя наряда страница называет сердцу сама (`do: "wear", wear`).
  */
+/**
+ * Её подсказки внизу комнаты (0.73.0, сообщение 91: «кнопки что снизу — чёт ваще не то. Не проще через какие-то
+ * действия, взаимодействия с Аи?»).
+ *
+ * Ряд кнопок был пультом: пять одинаковых кружков, и ни одного повода их нажимать. Здесь — не кнопки, а её слова:
+ * короткая подпись к делу, которое она сама предлагает. Слова меняются по времени и по тому, что уже сделано:
+ * утром — чай и Байт, вечером — посидеть рядом, ночью — не трогать; сделано сегодня — подпись так и говорит
+ * («Байт сыт»), а не зовёт делать то же второй раз. Порядок — по делу, а не по списку: что уместнее сейчас, то
+ * первым. `acts` — те же действия, что у нажатий на рисунке, поэтому ничего нового в сердце не нужно.
+ *
+ * `done` — счётчики сделанного за день (`state.done`: pet/feed/play/tea/water), `part` — час комнаты.
+ */
+export const HINTS = Object.freeze({
+  pet: { ico: "hand", said: ["По голове", "Погладить"], again: "Ещё по голове" },
+  feed: { ico: "bowl", said: ["Байту поесть", "Покормить"], again: "Байт сыт" },
+  play: { ico: "yarn", said: ["Клубок", "Поиграть"], again: "Ещё клубок" },
+  tea: { ico: "cup", said: ["Чаю", "Налить чаю"], again: "Ещё чаю" },
+  water: { ico: "drop", said: ["Полить", "Полить Колючку"], again: "Полита" },
+});
+/**
+ * Что предложить сейчас: до четырёх подсказок, первая — самая уместная. Ночью зовут только тихие дела (погладить
+ * и посидеть), днём — те, что ещё не сделаны; сделанное не исчезает (её можно погладить и второй раз), но уходит
+ * в конец и говорит об этом прямо.
+ */
+export function hintsFor(state = {}) {
+  const part = state.part ?? partOf(12), done = state.done ?? {};
+  const rank = { "утро": ["tea", "feed", "pet", "water"], "день": ["play", "feed", "tea", "water"], "вечер": ["tea", "pet", "play", "feed"], "ночь": ["pet", "tea"] }[part] ?? ["pet", "tea", "feed"];
+  // Три подсказки, а не четыре (0.73.0): в строку на телефоне четыре коротких слова ещё влезают, а четыре
+  // приглашения — нет, и последнее уезжало за край. Третье место — тому, что ещё не сделано.
+  rank.sort((a, b) => Number((done[b] ?? 0) > 0 && (b === "feed" || b === "water")) - Number((done[a] ?? 0) > 0 && (a === "feed" || a === "water")));
+  return rank.slice(0, 3).map((act) => {
+    const known = HINTS[act], times = Number(done[act]) || 0;
+    // «Байт сыт» — только про корм: остальное и второй раз в радость.
+    const again = times > 0 && (act === "feed" || act === "water");
+    return { act, ico: known.ico, said: again ? known.again : known.said[times > 0 ? 1 : 0], done: times > 0 };
+  });
+}
+
 export const nextWear = (part, named = "") => {
   const worn = wearAt(part, named);
   return worn === "jacket" ? "hoodie" : worn === "hoodie" ? "home" : worn === "home" && (part === "вечер" || part === "ночь") ? "pajama" : "jacket";
@@ -963,6 +1052,12 @@ export function linesToSay(caption, nameOf, lately = () => false) {
   }
   return names;
 }
+/** Индекс — короткий ключ; загруженный модуль должен содержать ровно нынешнюю строку. */
+export function speechMatches(caption, text) {
+  const plain = value => typeof value === "string" ? value.toLowerCase().replace(/ё/gu, "е").replace(/[^\p{L}\p{N}]+/gu, " ").trim() : "";
+  const wanted = plain(text);
+  return Boolean(wanted) && String(caption ?? "").split("\n").some(line => [line, line.replace(/^Новое в комнате\.\s*/u, "")].some(value => plain(value) === wanted));
+}
 export const maySay = (state) => Boolean(state && state.ready === true && state.her && !state.away && state.her.key !== "сон" && !(state.quiet > 0));
 export function captionOf(state) {
   const said = typeof state?.said === "string" ? state.said : "", voiced = state?.voiced;
@@ -977,7 +1072,7 @@ const VOICE_FOR = Object.freeze({
   cat: ["catglad", "catthanks"], plant: ["plant"], back: ["back"],
 });
 export function voiceFor(event, state, count = 0) {
-  if (!state || state.ready !== true || !state.her || state.away) return "";
+  if (!state || state.ready !== true || !state.her || state.away || state.quiet > 0) return "";
   if (event === "woke") return "awake";
   if (["сон", "обида", "ревность"].includes(state.her.key) || state.quiet > 0) return "";
   if (event === "greet") return VOICE_GREET[state.part] ?? "";

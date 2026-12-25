@@ -99,6 +99,24 @@ export function isReplyToMe(message, me = {}) {
   return Boolean(name) && String(author.username ?? "").toLowerCase() === name;
 }
 
+/** Текст, в котором ищем зов, а не содержимое цитаты/примера кода.
+ * Telegram offsets/length измеряет в UTF-16, как slice в JavaScript.
+ * Пробелы сохраняют смещения; сам исходник для обсуждения не меняется.
+ */
+export function participationText(message, text) {
+  const raw = String(text ?? "");
+  const entities = message?.text != null ? message.entities : message?.caption_entities;
+  const hidden = new Set(["blockquote", "expandable_blockquote", "code", "pre"]);
+  let visible = raw;
+  for (const item of (Array.isArray(entities) ? entities : [])) {
+    if (!hidden.has(item?.type) || !Number.isSafeInteger(item.offset) || !Number.isSafeInteger(item.length) || item.offset < 0 || item.length <= 0 || item.offset + item.length > raw.length) continue;
+    visible = visible.slice(0, item.offset) + raw.slice(item.offset, item.offset + item.length).replace(/[^\n]/gu, ch => " ".repeat(ch.length)) + visible.slice(item.offset + item.length);
+  }
+  // ВК и обычный текст могут принести цитату без сущностей Telegram.
+  return visible.replace(/```[\s\S]*?(?:```|$)/gu, value => value.replace(/[^\n]/gu, ch => " ".repeat(ch.length)))
+    .replace(/^\s*>[^\n]*/gmu, "");
+}
+
 /** Имя из Telegram — данные от человека: только буквы, цифры и пробел, коротко. */
 export function safeName(value, limit = 32) {
   return String(value ?? "")

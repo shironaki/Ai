@@ -197,10 +197,12 @@ export function createSound() {
     drip(at) { for (const [delay, pitch] of [[0, 1500], [0.22, 1250], [0.5, 1700]]) blip(at + delay, pitch, pitch * 0.55, 0.11, 0.2); },
     // Игра: клубок покатился.
     toy(at) { for (const [delay, pitch] of [[0, 520], [0.1, 640], [0.2, 780], [0.32, 620]]) blip(at + delay, pitch, pitch * 1.35, 0.07, 0.14); },
-    // Погладили её: два мягких касания.
-    pat(at) { for (const delay of [0, 0.16]) blip(at + delay, 210, 130, 0.1, 0.3); },
-    // Выключатель лампы (0.46.0): сухой щелчок.
-    click(at) { burst(at, "highpass", 2600, 0.8, 0.02, 0.3); blip(at + 0.004, 880, 520, 0.03, 0.14); },
+    // Погладили её: два мягких касания. 0.74.0: было 210→130 Гц на 0.3 — низкий гул, который на телефоне звучит как
+    // удар в колонку. Теперь выше (190→150 при 0.1), короче и тише втрое: касание слышно, а не гремит.
+    pat(at) { for (const delay of [0, 0.16]) blip(at + delay, 190, 150, 0.1, 0.1); },
+    // Выключатель лампы (0.46.0): сухой щелчок. 0.74.0: верх срезан с 2600 до 1900, а сам щелчок вдвое тише и мягче —
+    // прежний слышался как скрежет в наушниках.
+    click(at) { burst(at, "highpass", 1900, 0.5, 0.02, 0.15); blip(at + 0.004, 780, 520, 0.03, 0.08); },
   };
 
   // Звуки сами по себе (0.48.0): раз в 7–16 секунд — один, из тех, что сейчас к месту. Окно открыто — улица: проехала
@@ -328,14 +330,60 @@ export function createSound() {
   }
   // Её голос (0.64.0): расшифрованные реплики остаются в памяти; пока одна звучит, вторая не начинается.
   const spoken = new Map(), VOICE = 2;
-  let speaking = 0;
+  let speaking = 0, voiceEpoch = 0, lineEpoch = 0, powerEpoch = 0;
+  const voiceSources = new Map(), babbleSources = new Set(), voiceWaiters = new Set(), decoding = new Set();
+  const wakeVoice = () => { for (const done of [...voiceWaiters]) done(); };
+  async function voiceRoom(valid) {
+    while (valid() && speaking - ctx.currentTime >= 20) {
+      await new Promise(resolve => {
+        let timer;
+        const done = () => { clearTimeout(timer); voiceWaiters.delete(done); resolve(); };
+        voiceWaiters.add(done); timer = setTimeout(done, 250);
+      });
+    }
+    return valid();
+  }
+  function decodeVoice(bytes, valid) {
+    return new Promise(resolve => {
+      let timer, finished = false;
+      const done = buffer => {
+        if (finished) return;
+        finished = true; clearTimeout(timer); decoding.delete(cancel);
+        resolve(valid() ? buffer : null);
+      };
+      const cancel = () => { if (!valid()) done(null); };
+      decoding.add(cancel); timer = setTimeout(() => done(null), 15000);
+      try { ctx.decodeAudioData(bytes, done, () => done(null))?.then?.(done, () => done(null)); }
+      catch { done(null); }
+    });
+  }
+  // Смена слов отменяет строки, тихий час/off — всю речь. Старый decode не
+  // оживает после следующего on; фон комнаты и музыка здесь не трогаются.
+  function cancelVoice(linesOnly = false) {
+    const pending = [];
+    lineEpoch += 1;
+    if (!linesOnly) { voiceEpoch += 1; stopHum(); }
+    wakeVoice();
+    for (const cancel of [...decoding]) cancel();
+    for (const [from, item] of voiceSources) if (!linesOnly || item.line) {
+      if (item.at > (ctx?.currentTime ?? 0)) pending.push(item.name);
+      try { from.stop(); } catch { /* уже закончилась */ }
+      voiceSources.delete(from);
+    }
+    for (const from of babbleSources) { try { from.stop(); } catch { /* уже закончилась */ } }
+    babbleSources.clear();
+    speaking = Math.max(ctx?.currentTime ?? 0, ...[...voiceSources.values()].map(item => item.until));
+    return pending;
+  }
   const live = () => Boolean(ctx && ctx.state === "running" && bed), canSpeak = () => live() && ctx.currentTime >= speaking;
 
   return Object.freeze({
     /** Включить. Зовётся из обработчика нажатия: иначе телефон звука не даст. */
     async on(sky = "rain") {
+      const epoch = ++powerEpoch;
       if (!ensure()) return false;
       try { if (ctx.state !== "running") await ctx.resume(); } catch { return false; }
+      if (epoch !== powerEpoch) return false;
       master.gain.setTargetAtTime(LEVEL, ctx.currentTime, 0.2);
       // Незнакомое слово — дождь: так было всегда (прежняя страница знает только дождь и снег).
       const wanted = Object.hasOwn(BEDS, sky) ? sky : "rain";
@@ -344,6 +392,8 @@ export function createSound() {
       return ctx.state === "running";
     },
     off() {
+      powerEpoch += 1;
+      cancelVoice();
       if (!ctx) return;
       clearTimeout(ambient);
       stopSong();
@@ -367,24 +417,32 @@ export function createSound() {
     },
     hush() { stopSong(); },
     /** Её реплика вслух: `bytes` — запись (ArrayBuffer) в первый раз. Обещание: зазвучала ли. */
-    async voice(name, bytes = null, line = false) {
+    cancelVoice,
+    async voice(name, bytes = null, line = false, current = () => true) {
+      const epoch = voiceEpoch, ownLine = lineEpoch;
+      const valid = () => epoch === voiceEpoch && (!line || ownLine === lineEpoch) && live() && current();
       // Заговорила — напевание смолкает: два голоса сразу не звучат (0.72.13).
       stopHum();
       // Строка словаря (0.67.0, `line`): ждёт, пока договорит реплика, — слова идут подряд; в памяти не держится.
       const free = line ? () => live() && speaking - ctx.currentTime < 20 : canSpeak;
-      if (!free()) return false;
+      if (!valid()) return false;
+      while (!free()) { if (!line || !await voiceRoom(valid)) return false; }
       let buffer = spoken.get(name);
       if (!buffer) {
         if (!bytes) return false;
-        try { buffer = await new Promise((done, fail) => { ctx.decodeAudioData(bytes, done, fail)?.catch?.(() => {}); }); } catch { return false; }
-        if (!line) spoken.set(name, buffer);
+        buffer = await decodeVoice(bytes, valid);
+        if (buffer && valid() && !line) spoken.set(name, buffer);
       }
-      if (!buffer || !free()) return false;
+      if (!buffer || !valid()) return false;
+      while (!free()) { if (!line || !await voiceRoom(valid)) return false; }
+      if (!valid()) return false;
       const from = ctx.createBufferSource(), at = Math.max(ctx.currentTime + 0.03, line ? speaking : 0);
       from.buffer = buffer;
       chain(from, gain(VOICE), master);
       from.start(at);
       speaking = at + (Number(buffer.duration) || 1) + 0.2;
+      voiceSources.set(from, { name, at, line, until: speaking });
+      from.onended = () => { voiceSources.delete(from); wakeVoice(); };
       return true;
     },
     knows: (name) => spoken.has(name),
@@ -408,6 +466,8 @@ export function createSound() {
         tone.frequency.value = note.hz;
         chain(tone, level, out);
         shape(level, at, 0.02, note.ms / 1000 * 0.55, note.ms / 1000 * 0.45, 0.22);
+        babbleSources.add(tone);
+        tone.onended = () => babbleSources.delete(tone);
         tone.start(at);
         tone.stop(at + note.ms / 1000 + 0.06);
         at += note.ms / 1000 * 0.92;

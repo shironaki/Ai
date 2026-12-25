@@ -6,6 +6,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { slimCloud } from "../scripts/slim.mjs";
 import { mkdtempSync, readFileSync, writeFileSync, copyFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -436,9 +437,10 @@ test("игры: кубик бросает Telegram, остальное — ко�
   assert.match(last(), /^Во что сыграем\? Судья — я/);
   assert.match(last(), /• города — «сыграем в города»;/);
   assert.doesNotMatch(last(), /Юи/, "мост закрыт — сестру не обещает");
-  // Игры сестры остаются её: без моста — честно говорит, что их ведёт она.
+  // Игры сестры остаются её: без моста — честно говорит, что это не её умение (0.73.0: без чужого имени).
   await h.onMessage(message("дуэль"), KEY);
-  assert.match(last(), /Юи/);
+  assert.match(last(), /не входит в мои умения/u);
+  assert.doesNotMatch(last(), /Юи/u);
   // «Викторина» — её квиз по своей таблице: ни сестры, ни модели.
   await h.onMessage(message("викторина"), KEY);
   assert.match(last(), /Квиз<\/b> · вопрос 1 из 7/u);
@@ -754,14 +756,14 @@ test("запасная модель закрыта для ключа — это 
   assert.equal(request().model, "openai/gpt-oss-120b");
 });
 
-test("статус: источники проверяются живым запросом", async () => {
+test("/aidiag: источники проверяются живым запросом", async () => {
   reset();
   source("page/summary/", page("Москва", "Москва — столица России."));
   source("cbr-xml-daily.ru", bank);
   const h = heart();
-  await h.onMessage(message("статус", { id: OWNER }), KEY);
+  await h.onMessage(message("/aidiag", { id: OWNER }), KEY);
   assert.match(last(OWNER), /Источники: Википедия — отвечает · погода — нет связи · курс — отвечает/);
-  assert.match(last(OWNER), /словом понимаю 40 намерений/);
+  assert.match(last(OWNER), /словом понимаю 41 намерений/);
 });
 
 // ── публикация ───────────────────────────────────────────────────────────
@@ -780,6 +782,13 @@ test("публикация: секреты вписываются одним с�
   assert.match(filled, /export const AI_API_KEY = "gsk_secret\$&value";/, "ключ со знаками подстановки остался собой");
   assert.match(filled, /export const OWNER_TG_ID = "4242";/);
   assert.match(filled, /export const AI_EXTRA_KEYS = \{"gigachat":"basic=="\};/);
+
+  // 0.76.9: при уплотнении « = » становится «=». Секреты должны вписаться и туда.
+  writeFileSync(file, slimCloud(readFileSync(new URL("../tgcloud/lib/secrets.js", import.meta.url), "utf8")));
+  const packed = run({ AI_PROVIDER_KEY: "packed-key-$&value", OWNER_TG_ID: "4242", AI_EXTRA_KEYS: '{"gigachat":"basic=="}' }, ["--require-key"]);
+  assert.doesNotMatch(packed, /packed-key|basic==|4242/u);
+  assert.match(readFileSync(file, "utf8"), /AI_API_KEY = "packed-key-\$&value";/u);
+  assert.match(readFileSync(file, "utf8"), /AI_EXTRA_KEYS = \{"gigachat":"basic=="\};/u);
 
   // Публикация без ключа останавливается; будильник — только предупреждает.
   assert.throws(() => run({}, ["--require-key"]));

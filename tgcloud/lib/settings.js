@@ -11,7 +11,7 @@
  */
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { resolve } from "node:path";
 
 /** Файлы настроек телефона: первый — нынешний, второй — прежний будильник (в нём те же имена). */
 export const SETTINGS_FILES = Object.freeze([".heart.env", ".heart-alarm.env"]);
@@ -37,10 +37,10 @@ export function parseSettings(text = "") {
  * Прочитать настройки с телефона и положить их в окружение процесса (не перебивая уже заданное).
  * Возвращает: `{ file, found, unread, loaded, keys }` — какой файл нашли, сколько строк прочитано, какие имена есть.
  */
-export function loadSettings({ env = process.env, home = homedir(), files = SETTINGS_FILES } = {}) {
+export function loadSettings({ env = process.env, home = homedir(), files = env.HEART_ENV ? [resolve(home, env.HEART_ENV), ".heart-alarm.env"] : SETTINGS_FILES } = {}) {
   let file = "", found = false, unread = [], loaded = [];
   for (const name of files) {
-    const path = join(home, name);
+    const path = resolve(home, name);
     let text = null;
     try { text = readFileSync(path, "utf8"); } catch { continue; }
     const parsed = parseSettings(text);
@@ -54,10 +54,59 @@ export function loadSettings({ env = process.env, home = homedir(), files = SETT
   }
   const keys = files.flatMap(name => {
     let text = null;
-    try { text = readFileSync(join(home, name), "utf8"); } catch { return []; }
+    try { text = readFileSync(resolve(home, name), "utf8"); } catch { return []; }
     return Object.keys(parseSettings(text).values);
   });
   return { file, found, unread, loaded, keys: [...new Set(keys)] };
+}
+
+/** Только имена и количества: наличие настройки не доказывает доступ к провайдеру. */
+export function settingsSummary({ settings, env = process.env, spare = { keys: {}, bad: [] } } = {}) {
+  const relevant = name => /^(?:VK_|AI_|KEY_)/u.test(name);
+  const fromFile = settings.loaded.filter(relevant);
+  const inherited = Object.keys(env).filter(name => relevant(name) && String(env[name] ?? "").trim() && !settings.loaded.includes(name)).sort();
+  return `настройки — ${settings.found ? settings.file : "только окружение"}; из файла: ${fromFile.join(", ") || "нет"}; окружение: ${inherited.join(", ") || "нет"}${env.HEART_SETTINGS_RELOADED === "1" ? "; phone.sh перечитал файлы перед запуском" : ""}; запасных ключей принято: ${Object.keys(spare.keys).length}; не приняты: ${spare.bad.join(", ") || "нет"}. Это наличие настроек, не проверка доступа; скажите «проверь мозги»`;
+}
+
+/**
+ * Какие имена человек вписывал сам: `~/.heart.env` (и прежний `.heart-alarm.env`). Читаются только имена, значения не
+ * нужны — по имени видно, выключал ли он то, что теперь делает бот (0.73.0: «что за VK_TICK=0?»).
+ */
+export function filesHaveKeys({ env = process.env, home = homedir(), files = env.HEART_ENV ? [resolve(home, env.HEART_ENV), ".heart-alarm.env"] : SETTINGS_FILES } = {}) {
+  const have = new Set();
+  for (const name of files) {
+    let text = null;
+    try { text = readFileSync(resolve(home, name), "utf8"); } catch { continue; }
+    for (const key of Object.keys(parseSettings(text).values)) have.add(key);
+  }
+  return have;
+}
+
+/**
+ * Что бот ВК делает сам и что из этого выключено — словами, при запуске. `VK_TICK=0` и `VK_SYNC=0` человек ставит
+ * осознанно, и бот об этом говорит, а не молчит: иначе через месяц «0» в файле выглядит загадкой (0.73.0).
+ */
+export function vkNotes({ env = process.env, have = new Set() } = {}) {
+  const num = (name, fallback) => {
+    const raw = String(env[name] ?? "").trim();
+    if (!raw) return fallback;
+    const value = Number(raw);
+    return Number.isFinite(value) ? Math.max(0, Math.round(value)) : fallback;
+  };
+  const off = (name) => String(env[name] ?? "").trim() === "0";
+  const from = (name) => (have.has(name) ? ` — ${name}=0, и это в файле телефона` : "");
+  // Явная единица — тоже ответ, а не то же молчание (0.74.0): образец файла ключей теперь пишет `VK_TICK=1` и
+  // `VK_SYNC=1` открыто, и человек, увидев единицу, хочет знать, что это значит.
+  const on = (name) => (String(env[name] ?? "").trim() === "1" && have.has(name) ? ` — ${name}=1, и это в файле телефона` : "");
+  const tickEvery = num("VK_TICK_EVERY", 60), syncEvery = num("VK_SYNC_EVERY", 60);
+  const notes = [];
+  if (off("VK_TICK")) notes.push(`часы не бьют${from("VK_TICK")}: напоминания, отложенные ответы и утренняя сводка сами не придут — только после вашего сообщения`);
+  else if (tickEvery <= 0) notes.push(`часы не бьют${from("VK_TICK_EVERY") || " — VK_TICK_EVERY=0"}: напоминания сами не придут`);
+  else notes.push(`часы бьют раз в ${tickEvery} с${on("VK_TICK")}: напоминания, отложенные ответы и утренняя сводка приходят в ВК сами`);
+  if (off("VK_SYNC")) notes.push(`новую сборку не беру сам${from("VK_SYNC")}: после публикации нужен перезапуск`);
+  else if (syncEvery <= 0) notes.push(`новую сборку не беру сам${from("VK_SYNC_EVERY") || " — VK_SYNC_EVERY=0"}: после публикации нужен перезапуск`);
+  else notes.push(`новую сборку беру сам${on("VK_SYNC")}: раз в ${syncEvery} с сверяю коммит и сборку и перезапускаюсь на новых файлах`);
+  return notes;
 }
 
 /** Какие из имён заданы — без значений: для «есть / нет» в отказе и в `--check`. */
@@ -70,18 +119,26 @@ export const SHAPES = Object.freeze({
   VK_GROUP: { test: (value) => /^\d{1,20}$/u.test(value), why: "номер сообщества — только цифры (например 123456789)" },
   VK_TOKEN: { test: (value) => value.length >= 20 && !/\s/u.test(value), why: "токен — длинная строка без пробелов" },
   VK_OWNER: { test: (value) => /^\d{1,20}$/u.test(value), why: "номер страницы ВК — только цифры" },
+  // 0.75.1: короткое имя сообщества — из адреса vk.ru/<имя>. 0.75.3: принимается и адрес целиком — его хвост
+  // достаёт `vkScreen` в сердце; здесь проверка мягче на одну форму: сначала снимаем `https://vk.ru/`, потом собаку.
+  VK_SCREEN: { test: (value) => /^[A-Za-z0-9._]{3,64}$/u.test(value.trim().replace(/^https?:\/\//u, "").replace(/^(?:www\.|m\.)?vk\.(?:ru|com)\/?/iu, "").replace(/\/+$/u, "").replace(/^@/u, "")), why: "короткое имя — латиница, цифры, точка или подчёркивание (например angelfredoom); можно вписать и адрес vk.ru/…" },
   AI_PROVIDER_KEY: { test: (value) => value.length >= 10 && !/\s/u.test(value), why: "ключ — длинная строка без пробелов" },
 });
 
 /**
  * Что не так с настройкой ВК — словами, по одной причине за раз, чтобы не гадать. Пусто — всё на месте.
  * Возвращает `{ missing, malformed }`: имена, которых нет, и имена, значение которых не похоже на настоящее.
+ *
+ * `VK_SCREEN` (0.75.1) бота не останавливает: без него ВК работает, просто на вопрос «где ты ещё есть» она не даст
+ * ссылку. Поэтому он проверяется по виду, но в `missing` не попадает — иначе проверка писала бы «ВК не настроен»
+ * тому, у кого всё настроено.
  */
 export function vkTrouble({ env = process.env } = {}) {
   const needed = ["VK_TOKEN", "VK_GROUP"];
   const have = present(needed, { env });
   const missing = needed.filter(name => !have.includes(name));
-  const malformed = needed.filter(name => {
+  const shaped = [...needed, ...present(["VK_SCREEN"], { env })];
+  const malformed = shaped.filter(name => {
     const value = String(env[name] ?? "").trim();
     return value && SHAPES[name] && !SHAPES[name].test(value);
   }).map(name => ({ name, why: SHAPES[name].why, shape: String(env[name] ?? "").trim() }));

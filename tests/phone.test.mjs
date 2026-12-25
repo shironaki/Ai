@@ -301,7 +301,8 @@ test("тесты не прошли — в облако ничего не ухо�
         "   ✖ канал: опоздавший ответ",
         `       ${named ? "AssertionError [ERR_ASSERTION]: " : ""}ответ снимает молчание`,
       ], kind);
-      assert.match(lines[from + 5], /Если дело в самом телефоне/u, kind);
+      assert.match(lines[from + 5], /Не отключайте тесты/u, kind);
+      assert.doesNotMatch(out, /HEART_TESTS=off/u, kind);
       assert.doesNotMatch(out, /failing tests|not ok|\(\d[\d.]*ms\)/u, kind);
     }
 
@@ -1018,4 +1019,46 @@ test("0.67.0: схема базы — шаг повторяется; в вест
     assert.equal(toldOwner(box).length, 1);
     assert.match(box.state("published"), /\n2\.0\.0\n/u);
   } finally { box.clean(); }
+});
+
+
+test("0.76.9: упаковка не прошла сверку — сырая копия не уходит, прежняя сборка остаётся", { skip }, () => {
+  const box = sandbox();
+  try {
+    const first = box.run("once");
+    assert.match(first.out, /Сборка 1\.0\.0 опубликована/u);
+    const before = box.cli().length;
+    writeFileSync(join(box.seed, "scripts/slim.mjs"), 'console.error("Не удалось сверить программу"); process.exit(1);\n');
+    box.commit("1.0.1");
+    const failed = box.run("once");
+    assert.match(failed.out, /копия кода для облака не собралась/u);
+    assert.doesNotMatch(failed.out, /Сборка 1\.0\.1 опубликована/u);
+    const sent = box.cli().slice(before);
+    assert.ok(!sent.some(item => item.where === "stage" && ["run", "push"].includes(item.args[0])), "не репетировать и не публиковать сырую копию");
+    assert.match(box.state("published"), /\n1\.0\.0\n/u);
+    assert.match(box.state("deploy.log"), /необлегчённый код не отправляю/u);
+    assert.ok(!existsSync(join(box.home, ".heart/stage")), "неудачная копия убрана");
+  } finally { box.clean(); }
+});
+
+test("0.76.11: ВК перечитывает заменённые и удалённые ключи после кода 75", () => {
+  const s = sandbox();
+  try {
+    writeFileSync(join(s.phone, "scripts/vk-bot.mjs"), `
+      import { existsSync, writeFileSync } from "node:fs";
+      const marker = process.env.HOME + "/round";
+      if (!existsSync(marker)) {
+        if (process.env.AI_PROVIDER_KEY !== "first-model-key" || process.env.KEY_GIGACHAT !== "old-spare-key") process.exit(21);
+        writeFileSync(marker, "1");
+        writeFileSync(process.env.HEART_ENV, "AI_PROVIDER_KEY=second-model-key\\nHEART_BRANCH=work\\n");
+        process.exit(75);
+      }
+      console.log("reloaded=" + (process.env.AI_PROVIDER_KEY === "second-model-key") + "; removed=" + !process.env.KEY_GIGACHAT);
+    `);
+    s.keys(["AI_PROVIDER_KEY=first-model-key", "KEY_GIGACHAT=old-spare-key", "HEART_BRANCH=work"]);
+    const done = s.run("vk");
+    assert.equal(done.code, 0, done.out);
+    assert.match(done.out, /reloaded=true; removed=true/u);
+    assert.doesNotMatch(done.out, /first-model-key|second-model-key|old-spare-key/u);
+  } finally { s.clean(); }
 });

@@ -9,7 +9,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { slim as slimCode } from "../scripts/slim.mjs";
+import { slimCloud as slimCode } from "../scripts/slim.mjs";
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { heart, message, group, reset, last, chats, sdk, toChat, toOwner, calls, source, says, OWNER, KEY, DAY, BUILD } from "./fixtures/kit.mjs";
 
@@ -502,14 +502,33 @@ test("словарь 0.40.0: о картинке она отвечает сам�
   }
 });
 
+test("0.76.3: у каждой реплики комнаты есть слова в словаре — иначе сердце тихо подставляет свою строку", () => {
+  // 0.76.3 (хвост из очереди 0.50.0: «четыре реплики о снимке и подарках»). Сердце спрашивает словарь строкой
+  // `roomLine(turn, "ключ")` и, если темы нет, берёт запасную фразу из кода. Тихо: ни ошибки, ни предупреждения —
+  // и человек не узнаёт, что часть её слов никогда не была в словаре. Тест читает ключи прямо из `roomdoor.js`.
+  const src = readFileSync(new URL("../tgcloud/lib/roomdoor.js", import.meta.url), "utf8");
+  const plain = [...src.matchAll(/roomLine\(\w+, "([^"]+)"\)/gu)].map(found => found[1]);
+  assert.ok(plain.length > 10, `ключей мало: ${plain.length}`);
+  for (const key of plain) assert.doesNotThrow(() => pool(key), `+комната:${key}`);
+  for (const key of plain) assert.ok(pool(key).length >= 1, `+комната:${key}: словарной темы нет — сердце подставит свою строку`);
+  // Динамические ключи: у них есть постоянная часть — она тоже должна быть в словаре.
+  const shaped = [...src.matchAll(/roomLine\(\w+, `([^`]+)`\)/gu)].map(found => found[1]);
+  assert.ok(shaped.length >= 5);
+  for (const shape of shaped) {
+    const head = shape.split("${")[0].replace(/:$/u, "");
+    assert.ok(book.names().some(topic => topic.startsWith(`+комната:${head}`)), `+комната:${head}…: нет ни одной темы этого вида`);
+  }
+});
+
 test("словарь 0.43.0: слова сходятся с картинками — числа в словах те же, что в папке, вечером она меняет позы; о новом видимом отвечает сама", () => {
   const said = (name) => book.pool(name, { formal: true }).join(" ");
   // Позы — картинки состояний; «идёт» (0.44.0) — не поза: ею она переходит от места к месту, и считается отдельно.
   const strides = Object.keys(HER_SPRITES).filter(name => HER_SPRITES[name].kind === "walk");
-  const names = Object.keys(HER_SPRITES).filter(name => !strides.includes(name)), jackets = names.filter(name => !name.includes("-")), lidded = names.filter(name => SPRITES[name].blink);
+  // 0.76.0: «идёт» тоже моргает — в числах о веках она считается вместе с позами (`lidded`), а в «позах» — нет.
+  const names = Object.keys(HER_SPRITES).filter(name => !strides.includes(name)), jackets = names.filter(name => !name.includes("-")), lidded = Object.keys(SPRITES).filter(name => SPRITES[name].blink);
   // Числа, которые она называет вслух, — из папки с картинками. Прибавилась картинка — тест напомнит перечитать
   // темы (их список — в шапке блока «СБОРКА 0.44.0» в PHRASES.txt) и назвать новое число здесь.
-  const WORDS = { 2: /две/u, 47: /[Сс]орок семь/u, 10: /десят/u, 14: /четырнадцат/u, 15: /пятнадцат/u, 16: /шестнадцат/u, 18: /восемнадцат/u, 19: /девятнадцат/u, 20: /двадцат/u, 24: /двадцат[иь] четыр/u, 66: /[Шш]естьдесят шесть/u, 30: /[Тт]ридцат/u, 32: /[Тт]ридцать дв/u, 38: /[Тт]ридцать восемь/u, 22: /двадцать дв/u, 44: /[Сс]орок четыре/u, 23: /двадцать три/u, 46: /[Сс]орок шесть/u, 34: /[Тт]ридцать четыре/u, 48: /[Сс]орок восемь/u, 56: /[Пп]ятьдесят шесть/u, 3: /три/u, 36: /[Тт]ридцать шесть/u, 37: /[Тт]ридцать семь/u, 65: /[Шш]естьдесят/u, 4: /четыре/u };
+  const WORDS = { 2: /две/u, 51: /[Пп]ятьдесят одн/u, 10: /десят/u, 14: /четырнадцат/u, 15: /пятнадцат/u, 16: /шестнадцат/u, 18: /восемнадцат/u, 19: /девятнадцат/u, 20: /двадцат/u, 24: /двадцат[иь] четыр/u, 66: /[Шш]естьдесят шесть/u, 30: /[Тт]ридцат/u, 32: /[Тт]ридцать дв/u, 38: /[Тт]ридцать восемь/u, 22: /двадцать дв/u, 44: /[Сс]орок четыре/u, 23: /двадцать три/u, 46: /[Сс]орок шесть/u, 34: /[Тт]ридцать четыре/u, 48: /[Сс]орок восемь/u, 56: /[Пп]ятьдесят шесть/u, 3: /три/u, 36: /[Тт]ридцать шесть/u, 37: /[Тт]ридцать семь/u, 65: /[Шш]естьдесят/u, 4: /четыре/u };
   const word = (count, what) => { assert.ok(WORDS[count], `${what}: ${count} — этого числа словами здесь нет: перечитать темы о картинках и дописать`); return WORDS[count]; };
   for (const topic of ["сколько у тебя поз", "кто тебя рисует"]) {
     assert.match(said(topic), word(names.length, "картинок"), topic);
@@ -519,14 +538,15 @@ test("словарь 0.43.0: слова сходятся с картинками
   assert.match(said("как часто ты моргаешь"), word(lidded.length, "картинок с веками"));
   // Где она моргает — названо словами: у каждой картинки с веками есть своё слово в теме. Новые веки — новое слово.
   // С 0.44.0 веки есть у каждой картинки с открытыми глазами; сидит она в кресле — пуфа в словах больше нет.
-  const LIDS = { tea: /кружк/u, tea3: /в кресле/u, tea4: /на подоконнике/u, read: /с книгой/u, read2: /на ковре/u, work: /блокнот/u, work2: /блокнот/u, jealous: /скрещ[её]нными руками/u, jealous3: /скрещ[её]нными руками.*в кресле/u, work3: /блокнот.*в кресле/u, play: /ленточк/u, play3: /ленточк/u, pout2: /дуюсь/u, tired2: /тру глаз/u, tidy: /метёлк/u, books: /стопк/u, feed: /корм/u };
+  const LIDS = { walk: /идёт|на ходу/u, "home-walk": /идёт|на ходу/u, "pajama-walk": /идёт|на ходу/u, "hoodie-walk": /идёт|на ходу/u, tea: /кружк/u, tea3: /в кресле/u, tea4: /на подоконнике/u, read: /с книгой/u, read2: /на ковре/u, work: /блокнот/u, work2: /блокнот/u, jealous: /скрещ[её]нными руками/u, jealous3: /скрещ[её]нными руками.*в кресле/u, work3: /блокнот.*в кресле/u, play: /ленточк/u, play3: /ленточк/u, pout2: /дуюсь/u, tired2: /тру глаз/u, tidy: /метёлк/u, books: /стопк/u, feed: /корм/u };
   for (const topic of ["как часто ты моргаешь", "ты моргаешь", "на чём ты сидишь", "позы вечером", "ты меняешь позы", "почему ты стоишь", "длина волос"]) {
     assert.doesNotMatch(said(topic).replace(/Пуфа больше нет[^.]*\.|Пуф убрали[^.]*\./gu, ""), /пуф/iu, `${topic}: пуфа в комнате нет — она сидит в кресле`);
   }
   assert.match(said("на чём ты сидишь"), /[Вв] кресле/u);
   // Волосы сидя не длиннее, чем стоя (владелец: «когда она сидит, у неё волосы становятся в разы длиннее»).
   assert.doesNotMatch(said("длина волос"), /[Дд]о пола|на ковре/u);
-  for (const name of lidded.filter(item => !item.includes("-"))) {
+  // «Идёт» — не поза, и пары у неё нет: слово о ней взято из той же темы, но проверяется отдельно от пар нарядов.
+  for (const name of lidded.filter(item => !item.includes("-") && !strides.includes(item))) {
     assert.ok(LIDS[name], `${name}: веки есть, а слова о них в темах «как часто ты моргаешь» и «ты моргаешь» нет — дописать`);
     assert.match(said("как часто ты моргаешь"), LIDS[name], name);
   }
@@ -704,7 +724,7 @@ test("она картинкой: у каждого состояния своя �
   // в пижаме и у «под гирляндой» в свитере. Переносил `blink … by=head` с наряда, где та же поза уже моргает.
   const lidded = Object.keys(SPRITES).filter(name => SPRITES[name].blink).sort();
   // 0.48.0 — тридцать: с метёлкой, со стопкой книг и с пакетом корма — в обоих нарядах.
-  assert.deepEqual(lidded, ["books", "feed", "home-books", "home-feed", "home-jealous", "home-jealous3", "home-play", "home-play3", "home-pout2", "home-read", "home-read2", "home-tea", "home-tea2", "home-tea3", "home-tea4", "home-tidy", "home-tired2", "home-work", "home-work2", "home-work3", "hoodie-books", "hoodie-feed", "hoodie-play", "hoodie-read", "hoodie-tea", "hoodie-tidy", "hoodie-work", "jealous", "jealous3", "pajama-read", "pajama-tea", "pajama-tea2", "pajama-tea3", "pajama-tired2", "play", "play3", "pout2", "read", "read2", "tea", "tea3", "tea4", "tidy", "tired2", "work", "work2", "work3"]);
+  assert.deepEqual(lidded, ["books", "feed", "home-books", "home-feed", "home-jealous", "home-jealous3", "home-play", "home-play3", "home-pout2", "home-read", "home-read2", "home-tea", "home-tea2", "home-tea3", "home-tea4", "home-tidy", "home-tired2", "home-walk", "home-work", "home-work2", "home-work3", "hoodie-books", "hoodie-feed", "hoodie-play", "hoodie-read", "hoodie-tea", "hoodie-tidy", "hoodie-walk", "hoodie-work", "jealous", "jealous3", "pajama-read", "pajama-tea", "pajama-tea2", "pajama-tea3", "pajama-tired2", "pajama-walk", "play", "play3", "pout2", "read", "read2", "tea", "tea3", "tea4", "tidy", "tired2", "walk", "work", "work2", "work3"]);
   // 0.70.0 — в пижаме веки пока у двух стоящих поз: на сидящие с куртки не легли (кайма 11–15).
   // Моргает в куртке — моргает и в свитере: веки пары переносятся без новой картинки (`blink … by=head`).
   for (const name of lidded.filter(item => !item.includes("-"))) assert.ok(lidded.includes(`home-${name}`), `home-${name}: веки есть у пары в куртке — перенести`);
@@ -712,6 +732,13 @@ test("она картинкой: у каждого состояния своя �
   for (const name of lidded.filter(item => !item.includes("-") && ["books", "feed", "play", "read", "tea", "tidy", "work"].includes(item))) {
     assert.ok(lidded.includes(`hoodie-${name}`), `hoodie-${name}: веки есть у пары в куртке — перенести`);
   }
+  // 0.76.0 — веки, улыбка и взгляд есть и у «идёт» (четыре наряда): она не поза, но лицо у неё то же, и моргать
+  // ей тоже надо. Собраны `blink … by=head` там, где голова на картинке повёрнута; лицо смотрит вбок — она идёт.
+  for (const name of ["walk", "home-walk", "pajama-walk", "hoodie-walk"]) {
+    assert.ok(SPRITES[name].blink, `${name}: веки не собраны`);
+    assert.ok(SPRITES[name].smile, `${name}: улыбка не собрана`);
+  }
+  assert.ok(SPRITES.walk.lookl && SPRITES.walk.lookr, "walk: взгляд влево и вправо");
   // У картинки с «веками» определений два: она сама и заплатка на глаза — в точках самой картинки.
   const lids = SPRITES.tea.blink;
   // С улыбкой (0.50.0) — три: ещё заплатка на всё лицо.
@@ -991,7 +1018,9 @@ test("витрина: ночью забота её будит — сонные �
 test("витрина: дремлет в кресле в половине одиннадцатого — не у стола и не бодрыми словами (0.72.11)", () => {
   // `DEMO_DAY` отдаёт пару [ключ, шаги], а состояние «дрёмы» описано тройкой [ключ, шаги, поза]: в 22:30 витрина
   // брала ключом вторую половину пары — и она оказывалась у стола (`desk`) в пижаме, отвечая как днём.
-  const doze = logic.applyLook(logic.blank(22), logic.demoLook(22));
+  // 0.76.6: блок дрёмы стоит на 22:30, как в сердце (`dayPlan`), и проверка идёт в половине одиннадцатого — по
+  // названию теста. До этого блок стоял на 22:00, и витрина засыпала на полчаса раньше комнаты.
+  const doze = logic.applyLook(logic.blank(22, 30), logic.demoLook(22, { minute: 30 }));
   assert.equal(doze.her.key, "уют", "дрема — это уют, а не дела");
   assert.equal(doze.her.pose, "chair", "дремлет в кресле, а не у стола");
   assert.equal(logic.viewOf(doze).her.face, "drowsy", "и клюёт носом — мимика, как у сердца в «дрёме»");
@@ -1187,11 +1216,12 @@ test("функция комнаты: вещи приходят со времен
   const h = heart(ON, { now: time.now, random: () => 0 });
   sdk().kv.set(FIRST_KEY(5), JSON.stringify({ at: NOON - 35 * DAY }));
   const seen = await h.onRoom({ do: "look" }, from(5));
-  // За заход — не больше двух новостей; на рисунке — всё, что уже есть.
-  assert.deepEqual(seen.things.map(item => item.key), ["кружка", "тапочки", "подушка", "снимок"]);
+  // За заход — не больше двух новостей; на рисунке — всё, что уже есть. 0.74.0: вещи идут чаще (3, 7, 12, 18, 25,
+  // 40, 70 дней) — на тридцать пятый день плед уже стоит, а календарь ждёт сорокового: «через 5 дней», а не «через 25».
+  assert.deepEqual(seen.things.map(item => item.key), ["кружка", "тапочки", "подушка", "снимок", "плед"]);
   assert.deepEqual(seen.fresh, ["кружка", "тапочки"]);
   for (const item of seen.things) { assert.ok(item.title.length > 3); assert.ok(pool(`вещь:${item.key}`).includes(item.line), item.line); }
-  assert.deepEqual(seen.next, { days: 25 });
+  assert.deepEqual(seen.next, { days: 5 });
   assert.match(logic.applyLook(logic.blank(), seen).said, /\nНовое в комнате\. .+\nНовое в комнате\. /u);
   // Любимый цвет — абажур этого цвета.
   await h.onMessage(message("мой любимый цвет — синий"), KEY);
@@ -1560,7 +1590,7 @@ test("страница 0.41.0: позы, погладить, коробка, с�
   assert.equal(logic.demoLook(13, { sky: "snow" }).sky, "snow");
   assert.equal(logic.demoLook(13, {}).sky, "rain");
   assert.ok(logic.demoLook(13, {}).box.line);
-  assert.equal(logic.PAGE, "33");
+  assert.equal(logic.PAGE, "51");
 });
 
 test("адрес страницы: телефон называет его с пробуждением — сердце запоминает, ставит кнопку в меню и говорит о комнате в «статус»", async () => {
@@ -1777,9 +1807,23 @@ test("страница: папка уходит на платформу файл
   // списке пижамных поз; 360 → 362 КБ и 574 → 576. Запас был 2166 и 1031 байт — тонкий для следующей правки.
   // С 0.72.16 — место щёк для румянца у 26 поз (`HER_CHEEKS`) и кнопка-микрофон в комнате (запись, 60 секунд):
   // 362 → 367 КБ, 576 → 588 (запись голосом — с комментариями). Микрофон — новая небольшая часть страницы.
-  assert.ok(sent < 367_500, `страница без комментариев весит ${sent} байт — открываться должна сразу`);
+  // 0.73.0 — микрофон стал слышен (пауза пробуждения, порог пустой записи, досыл хвоста записи), разрешение
+  // спрашивается заранее, а нижняя часть комнаты переделана: 367 → 377 КБ, 588 → 617 (с комментариями).
+  // 0.74.0 — меню проверки для владельца (сборка, микрофон, звук, перечитать комнату, забрать журнал) и микрофон
+  // одной дорожкой на заход: 377 → 383 КБ, 617 → 621. Меню — десятая часть прибавки, остальное — микрофон и правки
+  // ответов; новых картинок и модулей нет.
+  // 0.74.0, хвост: накопительный пик громкости за запись (`voiceCollect`) — ещё 400 байт; 383 → 384 КБ.
+  // 0.76.0: час сна, названный человеком, доходит до витрины (`clock.hours` и сдвиг её дня) — ещё около 700 байт.
+  // Бюджет поднят осознанно: 384 → 386 КБ, без картинок и новых модулей.
+  // 0.76.15: та же токенизация и ASI, уплотнены разделители; бюджет понижен.
+  assert.ok(sent < 350_000, `страница без комментариев весит ${sent} байт — открываться должна сразу`);
   // Не облегчилась (телефон об этом скажет) — уйдёт как лежит: и такая не должна разбухать незаметно.
-  assert.ok(total < 588_000, `страница с комментариями весит ${total} байт`);
+  // 0.75.3: семь новых поворотов головы (обида, ревность, танец, зевает, сон) — к `scene.js` прибавились
+  // комментарии о них; без комментариев страница не выросла вовсе: все кадры лежат отдельными модулями.
+  // 0.76.0: час сна доходит до витрины — около трёх тысяч байт комментариев и полей; 624 → 627 КБ.
+  // 0.76.4: края часа сна (пустое поле, полдень, часы после полуночи, минута в часе) — ещё около двух тысяч
+  // комментариев, без единого нового байта кода в отправляемом: 627 → 630 КБ.
+  assert.ok(total < 630_000, `страница с комментариями весит ${total} байт`);
   assert.ok(statSync(new URL("sound.js", folder)).size < 32_000, "звук — маленький модуль: шум и тон делает сам телефон (напевание 0.72.13 и лепет 0.72.15 — ещё четыре тысячи)");
   // Её картинки (0.40.0) — по модулю на спрайт, и ничего больше. Грузится только та, что нужна сейчас (и следующая
   // поза — заранее), поэтому мера у каждой своя; все вместе — чтобы папка не разбухала незаметно: предел растёт
@@ -1816,7 +1860,7 @@ test("страница: папка уходит на платформу файл
     assert.ok(html.includes(`.rainbox .plane.${plane} { animation: rain-${plane} ${seconds}s linear infinite; }`), plane);
     assert.ok(html.includes(`@keyframes rain-${plane} { to { transform: translate(${pct(x)}%, ${pct(y)}%); } }`), plane);
   }
-  for (const id of ["app", "stage", "sky", "rainFar", "rainNear", "room", "backdrop", "inside", "talk", "who", "say", "retry", "scene", "sceneText", "sceneChoice", "scenePicked", "actions", "tools", "sound", "home", "hint", "foot", "teas"]) assert.match(html, new RegExp(` id="${id}"`, "u"), id);
+  for (const id of ["app", "stage", "sky", "rainFar", "rainNear", "room", "backdrop", "inside", "talk", "who", "say", "retry", "scene", "sceneText", "sceneChoice", "scenePicked", "actions", "tools", "sound", "home", "foot", "teas"]) assert.match(html, new RegExp(` id="${id}"`, "u"), id);
   // Пять кнопок заботы — теми же словами, что знает сердце.
   assert.deepEqual([...html.matchAll(/<button type="button" data-act="([a-z]+)"/gu)].map(found => found[1]), [...logic.CARE]);
   assert.deepEqual([...html.matchAll(/data-pick="([01])"/gu)].map(found => found[1]), ["0", "1"]);
@@ -2042,7 +2086,7 @@ test("страница: папка уходит на платформу файл
   assert.match(app, /if \(typeof applyPat !== "function" \|\| typeof demoPat !== "function"\) \{ act\("her"\); return; \}/u);
   // Звук (0.41.0): по умолчанию тихо; включается нажатием; модуль грузится тогда же; чего нет в прежней разметке
   // (кнопки звука, кнопки «на главный экран», строки с ними) — того страница не трогает.
-  assert.match(app, /let sound = null, soundOn = false, soundBusy = false;/u);
+  assert.match(app, /let sound = null, soundOn = false, soundBusy = false, soundWanted = false, soundStart = 0;/u);
   assert.match(app, /\$\("sound"\)\?\.addEventListener\("click"/u);
   assert.match(app, /const button = \$\("home"\);\s+if \(!button \|\| !tg \|\| typeof tg\.addToHomeScreen !== "function" \|\| typeof tg\.checkHomeScreenStatus !== "function"\) return;/u);
   assert.match(app, /const tools = \$\("tools"\);\s+if \(tools\) tools\.hidden = !state\.ready;/u);
@@ -2211,7 +2255,13 @@ test("0.57.0, корм рисует код: она сидит с пакетом 
   assert.match(html, /@media \(prefers-reduced-motion: reduce\) \{[^@]*#room \.refill \.kib \{ display: none; \}/u);
   assert.doesNotMatch(html, /\.grabs/u);
   // Картинки: нарисованный корм в воздухе стёрт — модули стали легче, чем были с ним (47 179 и 48 160 знаков).
-  for (const [name, was] of [["feed", 47179], ["home-feed", 48160]]) assert.ok(statSync(new URL(`../miniapp/her/${name}.js`, import.meta.url)).size < was - 1500, `${name}: ${statSync(new URL(`../miniapp/her/${name}.js`, import.meta.url)).size}`);
+  for (const [name, was] of [["feed", 47179], ["home-feed", 48160]]) {
+    // 0.76.32: отдельно считаем новые глаза, не ослабляя прежний предел фигуры с улыбкой/веками.
+    const sprite = pictured.sprites[name];
+    const added = ["lookl", "lookr"].reduce((bytes, key) => bytes + Buffer.byteLength(`${key}: { x: ${sprite[key].x}, y: ${sprite[key].y}, w: ${sprite[key].w}, h: ${sprite[key].h}, src: "${sprite[key].src}" }, `), 0);
+    const size = statSync(new URL(`../miniapp/her/${name}.js`, import.meta.url)).size - added;
+    assert.ok(size < was - 1500, `${name}: фигура без новых взглядов ${size}`);
+  }
   // Страница передаёт рисунку, что миска была пуста, — и ещё три секунды после: пролёт не обрывается новым рисунком.
   const page = readFileSync(new URL("../miniapp/app.js", import.meta.url), "utf8");
   assert.match(page, /before\?\.fed === false \|\| Date\.now\(\) < drawn\.fedUntil \? \{ fedWas: false \} : \{\}/u);
@@ -2279,13 +2329,69 @@ test("0.72.16, сказать голосом: в комнате есть кно�
   // Без записи (витрина, старый телефон, закрытый микрофон) — говорит словами, а не молчит.
   assert.match(page, /Голосом здесь не записать: телефон не даёт комнате микрофон\. Скажите словами — поле рядом\./u);
   assert.match(page, /Микрофон закрыт: разрешите комнате слушать — и нажмите кнопку ещё раз\./u);
-  assert.match(page, /Совсем тихо вышло: ничего не записалось\./u);
-  // Расслышанное — под её ответом, чтобы видно было, правильно ли услышала.
-  assert.match(page, /🎤 «\$\{result\.heard\}»/u);
+  // 0.73.0: порог пустой записи опущен до 150 байт, а слова — про пустоту и про то, что говорить можно сразу:
+  // прежде контейнер webm (около двухсот байт) сам весил больше порога в 400, и короткое «да» считалось тишиной.
+  assert.match(page, /Ничего не записалось: вышло пусто\. Нажмите микрофон и скажите ещё раз — говорить можно сразу/u);
+  assert.match(page, /if \(clip\.size < 150\)/u);
+  // Микрофон, который не даёт ни одного отсчёта, отличается от «человек молчал»: об этом говорит своя строка.
+  assert.match(page, /Микрофон молчит: звука от него нет совсем\./u);
+  // Громкость за всю запись, а не за её последний миг (0.74.0): «да» сразу после нажатия и молчание дальше — это
+  // звук был, и «молчит» о нём — неправда.
+  assert.match(page, /function voiceCollect\(watch\) \{/u);
+  assert.match(page, /peak\.value = Math\.max\(peak\.value \?\? 0, now\);/u);
+  assert.match(page, /const peak = voiceStop\(voiceCollected\);/u);
+  // 0.74.0, скриншоты 08.12. Диалог «Разрешить» вставал поверх «Включаю микрофон…», а сразу после разрешения было
+  // «Микрофон молчит»: микрофон открывался дважды — вопросом в `micAsk` и записью, — и вторая дорожка молчала.
+  // Теперь дорожка одна на заход и она же идёт в запись; заранее разрешение не спрашивается вовсе.
+  assert.doesNotMatch(page, /micAsk\(/u, "второго getUserMedia ради вопроса нет: вопрос и запись — одно касание");
+  assert.match(page, /async function micState\(\)/u);
+  assert.match(page, /async function micTrack\(\)/u);
+  assert.match(page, /if \(micStream && micStream\.getAudioTracks\(\)\.some\(track => track\.readyState === "live"\)\) return micStream;/u);
+  assert.match(page, /function micLet\(\)/u);
+  assert.match(page, /micLater\(60_000\);/u);
+  // Запись начинается сразу, без паузы «прогрева»: она съедала первое слово («да» сразу после нажатия).
+  assert.doesNotMatch(page, /VOICE_WARM_MS|VOICE_LEVEL_MS/u, "паузы прогрева больше нет: она съедала первое слово");
+  // Про вопрос говорят заранее — одной строкой вместе с «включаю», а не отдельным состоянием посреди нажатия.
+  assert.match(page, /const fresh = !micStream;/u);
+  assert.match(page, /В телефоне может появиться вопрос о разрешении — ответьте «Разрешить»/u);
+  // Отклик в руке (0.74.0, слово владельца «buzz слишком громкий/резкий»): самое сильное — «soft», а «error» —
+  // только у отказа: ошибку надо почувствовать, всё остальное — касание, а не удар.
+  assert.match(page, /const BUZZ_KIND = Object\.freeze\(\{ light: "soft", medium: "soft", error: "error" \}\);/u);
+  assert.match(page, /else tg\?\.HapticFeedback\?\.impactOccurred\?\.\(mapped\);/u);
+  // Расслышанное — под её ответом, чтобы видно было, правильно ли услышала. 0.73.0: строка чистится
+  // (`logic.scrub`) и из неё убираются кавычки и угловые скобки — её произнёс человек, а не разметка страницы.
+  assert.match(page, /🎤 «\$\{heard\}»/u);
+  assert.match(page, /const heard = logic\.scrub\(result\.heard, 400\)/u);
   const door = await import("../tgcloud/lib/roomdoor.js");
   assert.deepEqual([door.VOICE_SECONDS, door.VOICE_MAX], [60, 600_000]);
   // Микрофон — сразу у кнопки в комнате: не через системную клавиатуру и не через чат.
   assert.match(page, /\$\("mic"\)\?\.addEventListener\("click", \(\) => speakIt\(\)\);/u);
+});
+
+test("0.74.0, меню проверки: живёт под строкой «страница N» долгим нажатием, только хозяину; в нём — сборка, микрофон, звук и журнал", async () => {
+  const html = readFileSync(new URL("../miniapp/index.html", import.meta.url), "utf8");
+  const page = readFileSync(new URL("../miniapp/app.js", import.meta.url), "utf8");
+  // Место — там же, где журнал ошибок: владелец уже знает эту строку, а обычное нажатие по-прежнему открывает журнал.
+  assert.match(html, /<section class="dev" id="dev" hidden aria-label="Меню проверки">/u);
+  for (const id of ["devFacts", "devLook", "devMic", "devSound", "devCopy", "devSay", "devClose"]) assert.match(html, new RegExp(` id="${id}"`, "u"), id);
+  assert.match(page, /const devShown = \(\) => Boolean\(state\.owner\) && !state\.demo;/u, "гостю меню не открыть");
+  // Долгое нажатие, а не обычное: журнал ошибок остаётся на месте.
+  assert.match(page, /footHold = setTimeout\(\(\) => \{ footLong = true; devOpen\(\); buzz\("light"\); \}, 600\);/u);
+  assert.match(page, /if \(footLong\) \{ footLong = false; event\.preventDefault\(\); return; \}/u);
+  // Что показывает: сборку, связь, микрофон, звук, картинку и журнал — словами.
+  for (const line of ["страница ${PAGE} · сердце ${state.build || \"не назвало\"}", "связь: ", "микрофон: ", "звук: ", "картинка Аи: ", "журнал: "]) assert.ok(page.includes(line), line);
+  // Кнопки: перечитать комнату, проверить микрофон (дорожкой и громкостью), проверить звук, забрать журнал.
+  assert.match(page, /\$\("devLook"\)\?\.addEventListener\("click", \(\) => \{/u);
+  assert.match(page, /const stream = await micTrack\(\);[\s\S]*const peak = voicePeakNow\(level\);/u);
+  assert.match(page, /\$\("devSound"\)\?\.addEventListener\("click", async \(\) => \{/u);
+  assert.match(page, /async function copyText\(text\) \{/u);
+  // Меню выключено разметкой и не рисуется гостю даже после нажатия: `hidden` снимается только у хозяина.
+  assert.match(page, /if \(!devShown\(\)\) return;\s+const box = \$\("dev"\);/u);
+  // Признак «картинка ещё в пути» — общий (0.74.0, хвост): в `paint()` он был локальной переменной, а меню читает его
+  // снаружи, и у хозяина меню падало бы с ReferenceError. Объявлен рядом с `lookedAt`, а `paint()` его только пишет.
+  assert.match(page, /let tardy = false;/u, "признак картинки объявлен на уровне страницы, а не внутри paint()");
+  assert.doesNotMatch(page, /\n  let tardy = false;/u, "и не переобъявлен локально");
+  assert.match(page, /\n  tardy = false;\n  if \(canPaint\) \{/u);
 });
 
 test("0.60.0, витрина: после корма Байт ест из полной миски — как у сердца («наедается»)", () => {
@@ -2612,7 +2718,7 @@ test("0.67.0–0.68.0: строки комнаты её голосом (идея
   let total = 0;
   for (const name of names) {
     const file = readFileSync(new URL(`${name}.js`, folder), "utf8");
-    assert.match(file, /^\/\/ Строка Аи «[^\n]+»: её голос \(сборка 0\.\d+\.\d+\), собрана командой «python3 scripts\/say-lines\.py»\. Руками не править\.\nexport default \{ text: "[^\n]+", ms: \d+, src: "data:audio\/mpeg;base64,[A-Za-z0-9+/]+=*" \};\n$/u, name);
+    assert.match(file, /^\/\/ Строка Аи «[^\n]+»: её голос \(сборка 0\.\d+\.\d+(?:, voice-06)?\), собрана командой «python3 scripts\/(?:say-lines|voice-single)\.py»\. Руками не править\.\nexport default \{ text: "[^\n]+", ms: \d+, src: "data:audio\/mpeg;base64,[A-Za-z0-9+/]+=*" \};\n$/u, name);
     const line = (await import(`../miniapp/say/${name}.js`)).default;
     assert.ok(file.startsWith(`// Строка Аи «${line.text}»`), name);
     assert.ok(may.has(line.text), `${name}: строки «${line.text}» нет среди строк комнаты — страница её не найдёт`);
@@ -2667,11 +2773,15 @@ test("0.67.0–0.68.0: строки комнаты её голосом (идея
   // когда под рисунком только что встала записанная строка; устаревшие слова не звучат.
   const app = read("miniapp/app.js");
   assert.equal(app.split("\n  sayLines();\n").length - 1, 1, "строки проверяются при каждой перерисовке слов");
-  assert.match(app, /function greetOnce\(\) \{\n {2}if \(!soundOn \|\| greeted \|\| !state\.ready\) return;\n {2}greeted = true;\n {2}greeting = speak\("greet"\)\.catch\(\(\) => false\)\.then\(\(\) => \{ greeting = null; \}\);\n {2}greeting\.then\(sayLines\);/u);
+  assert.match(app, /greeting = null; greeted = ok;/u);
+  assert.match(app, /if \(ok\) sayLines\(\);/u);
   assert.match(app, /const fresh = \(sayLines\(\), Date\.now\(\) - sayAt < VOICE_LATE_MS\);\n {2}if \(event !== "greet" && fresh && await saying > 0\) return false;/u);
   assert.match(app, /if \(greeting\) await greeting;/u);
-  assert.match(app, /const names = may \? logic\.linesToSay\(caption, nameOf, \(key\) => now - \(saidAt\.get\(key\) \?\? -Infinity\) < logic\.SAY_AGAIN_MS\) : \[\];/u);
-  assert.match(app, /if \(!soundOn \|\| state\.said !== caption \|\| await sound\.voice\(name, voiceBytes\(line\.src\), true\) !== true\) break;/u);
+  assert.match(app, /const known = may \? logic\.linesToSay\(caption, nameOf\) : \[\];/u);
+  assert.match(app, /const names = known\.filter\(key => now - \(saidAt\.get\(key\) \?\? -Infinity\) >= logic\.SAY_AGAIN_MS\);/u);
+  assert.match(app, /if \(!current\(\)\) break;/u);
+  assert.match(app, /if \(await sound\.voice\(name, voiceBytes\(line\.src\), true, current\) !== true\)/u);
+  assert.match(app, /!logic\.speechMatches\(caption, line\.text\)/u);
   // Очередь слов не растёт без конца: длиннее двадцати секунд — новая строка не берётся (три строки подряд — до неё).
   assert.match(read("miniapp/sound.js"), /const free = line \? \(\) => live\(\) && speaking - ctx\.currentTime < 20 : canSpeak;/u);
   // Сборщик лежит в репозитории и берёт рецепт у сборщика коротких реплик.
@@ -2802,4 +2912,135 @@ test("0.72.15: лепет (идея 214) — её слова без чужого
     try { sound.off(); } catch { /* уже выключен */ }
     if (kept === undefined) delete globalThis.AudioContext; else globalThis.AudioContext = kept;
   }
+});
+
+test("0.76.0: час сна, названный человеком, знает и витрина — «спокойной ночи в 0:30» больше не ложится в одиннадцать", () => {
+  // Сердце кладёт часы в ответ комнаты (`clock.hours`); страница их запоминает и передаёт витрине.
+  const night = logic.applyLook(logic.blank(23), logic.demoLook(23, { minute: 30 }), Date.now());
+  assert.equal(night.her.key, "сон", "без названного часа витрина в 23:30 спит — как раньше");
+  // Час назван — он доходит до витрины, и та ложится в названную минуту, а не в одиннадцать.
+  const told = logic.applyLook(logic.blank(23), logic.demoLook(23, { minute: 30, hours: { bed: 30 } }), Date.now());
+  assert.deepEqual(told.clock?.hours, { bed: 30 }, "витрина помнит названный час; подъём не назван — поля нет");
+  assert.equal(told.clock.hours.bed, 30);
+  assert.equal(told.her.key, "уют", "в 23:30 по её часам она ещё не спит");
+  // 0.76.4: минута входит в час. «Сплю в 0:30» — ровно в 0:30 она уже спит (это названный час), а в 0:15 — ещё нет.
+  assert.equal(logic.demoLook(0, { minute: 15, hours: { bed: 30 } }).her.key, "уют", "в 0:15 ещё не спит: час сна — 0:30");
+  assert.equal(logic.demoLook(0, { minute: 30, hours: { bed: 30 } }).her.key, "сон", "ровно в 0:30 — спит");
+  assert.equal(logic.demoLook(1, { minute: 30, hours: { bed: 30 } }).her.key, "сон", "а в 1:30 — спит");
+  // Без названного часа всё прежнее: 23:30 — сон, 14:00 — её день.
+  assert.equal(logic.demoLook(23, { minute: 30 }).her.key, "сон");
+  assert.equal(logic.demoLook(14, { minute: 0 }).her.key, "игра");
+  // Вечерний час тоже работает: «спокойной ночи в 22:30» — в 22:00 ещё бодрствует.
+  assert.equal(logic.demoLook(22, { minute: 0, hours: { bed: 22 * 60 + 30 } }).her.key, "уют");
+  assert.equal(logic.demoLook(23, { minute: 30, hours: { bed: 22 * 60 + 30 } }).her.key, "сон");
+  // 0.76.4, найденная ошибка: `hours.bed: null` — это «не назван», а не полночь. `Number(null)` — это 0, и витрина
+  // спала бы в 23:30 там, где человек ничего не называл (`{ wake: null }` сердце шлёт, когда подъём не назван).
+  for (const hours of [null, { wake: null }, { wake: null, bed: null }, { bed: null }, { bed: "" }, { bed: "abc" }]) {
+    assert.equal(logic.demoLook(23, { minute: 30, hours }).her.key, "сон", `hours=${JSON.stringify(hours)}: 23:30 — сон, как без часов`);
+    assert.equal(logic.demoLook(14, { minute: 0, hours }).her.key, "игра", `hours=${JSON.stringify(hours)}: 14:00 — её день`);
+    assert.equal(logic.demoLook(23, { minute: 30, hours }).clock?.hours?.bed ?? null, null, `hours=${JSON.stringify(hours)}: часа сна нет`);
+  }
+  // 0.76.5, проверено и опровергнуто: часы после полуночи красятся ночью, а не днём — свет берётся по часу
+  // (`clock.part`), а не из названного часа сна. Иначе в 0:30 при сне в 0:30 комната была бы дневной.
+  for (const [hour, part] of [[23, "ночь"], [0, "ночь"], [2, "ночь"], [5, "утро"], [9, "утро"], [14, "день"], [19, "вечер"]]) {
+    const state = logic.applyLook(logic.blank(hour), logic.demoLook(hour, { minute: 0 }), Date.now());
+    assert.equal(state.part, part, `${hour}:00 — ${part}`);
+    assert.equal(logic.demoLook(hour, { minute: 0 }).clock.part, part, `${hour}:00 — свет в часах тот же`);
+  }
+  // 0.76.6: нижняя граница названного часа одна у сердца и витрины — 21:00. Найдено на стыке 0.76.5: сердце
+  // стало принимать час от девяти вечера (`bedNamed`), а витрина ещё отбрасывала 21:00–21:29 как «не названный»
+  // (`bed < 21*60 + 30`), и в 22:00 она спала в комнате и сидела с чаем на витрине. Теперь оба порога — конец вечера.
+  for (const bed of [21 * 60, 21 * 60 + 15, 21 * 60 + 29]) {
+    assert.equal(logic.demoLook(22, { minute: 0, hours: { bed } }).her.key, "сон", `bed=${bed}: в 22:00 спит, как в комнате`);
+    assert.equal(logic.demoLook(20, { minute: 0, hours: { bed } }).her.key, "уют", `bed=${bed}: в 20:00 ещё вечер`);
+  }
+  // 0.76.6, вторая половина стыка: дрёма. В комнате она начинается в 22:30 + late (`dayPlan`), витрина же
+  // держала блок на 22:00 и засыпала на полчаса раньше — а при названном часе ещё и на полчаса раньше комнаты.
+  // Теперь оба начинают в половине одиннадцатого.
+  for (const bed of [21 * 60 + 30, 22 * 60, 22 * 60 + 30, 23 * 60 + 20]) {
+    // Дрёма в комнате: 22:30 + late, где late — сдвиг от одиннадцати (`dayPlan`).
+    const heart = 22 * 60 + 30 + (bed - 23 * 60);
+    const shown = (hour, minute) => logic.demoLook(hour, { hours: { bed }, minute }).her?.face === "drowsy";
+    assert.ok(shown(Math.floor(heart / 60), heart % 60), `bed=${bed}: в ${heart} мин витрина уже дремлет, как комната`);
+    assert.ok(!shown(Math.floor((heart - 20) / 60), (heart - 20) % 60), `bed=${bed}: за 20 мин до дрёмы ещё не дремлет`);
+  }
+  // А 20:59 — ещё не названный час: витрина и сердце одинаково оставляют вечер как есть, сон в одиннадцать.
+  for (const bed of [20 * 60, 20 * 60 + 59]) {
+    assert.equal(logic.demoLook(22, { minute: 0, hours: { bed } }).her.key, "уют", `bed=${bed}: 22:00 — вечер, час не назван`);
+    assert.equal(logic.demoLook(23, { minute: 30, hours: { bed } }).her.key, "сон", `bed=${bed}: 23:30 — сон как обычно`);
+  }
+  // 0.76.7: названный подъём — тот же стык, с другой стороны суток. Сердце шлёт `hours.wake` с 0.76.0, витрина
+  // поле читала и выбрасывала: при «доброе утро в 10:00» вставала в 7:00, при 5:00 — спала до семи. Теперь
+  // подъём и сон сверяются с комнатой одной сеткой.
+  for (const wake of [5 * 60, 7 * 60, 10 * 60, 11 * 60]) {
+    for (let t = 2 * 60; t < 13 * 60; t += 30) {
+      const heartSleeps = room.dayPlan("2026-11-19", { wake }).find((s) => t >= s.from && t < s.to)?.name === "сон";
+      const shown = logic.demoLook(Math.floor(t / 60), { hours: { wake }, minute: t % 60 }).her?.key === "сон";
+      assert.equal(shown, heartSleeps, `подъём ${wake}: в ${t} мин витрина и комната говорят одно`);
+    }
+  }
+  // Границы: ровно в названную минуту она уже встала, минутой раньше — ещё спит. Час вне утра — не подъём.
+  assert.equal(logic.demoLook(10, { hours: { wake: 600 }, minute: 0 }).her?.key !== "сон", true, "10:00 — встала");
+  assert.equal(logic.demoLook(9, { hours: { wake: 600 }, minute: 59 }).her?.key, "сон", "9:59 — ещё спит");
+  for (const wake of [12 * 60, 14 * 60, -30, "abc"]) {
+    assert.equal(logic.demoLook(7, { hours: { wake }, minute: 0 }).her?.key, "дело", `wake=${wake}: не подъём, день как обычно`);
+  }
+  // 0.76.4, вторая найденная ошибка: час вне вечера (полдень, два ночи) — не «сон через сутки». Сердце такой час
+  // прижимает к своему вечеру (`BED_SPAN`: 21:30–23:50), и витрина делает то же: день не уезжает вперёд, а в
+  // 23:00 у неё «сон», как без названного часа.
+  // `bed: 0` — это полночь, и у сердца она же: `bedMinute(0, 0)` = 1440, то есть вечер ещё не кончился и в 23:00
+  // она не спит. Поэтому полночь проверяется отдельно от «дня».
+  assert.equal(logic.demoLook(23, { minute: 0, hours: { bed: 0 } }).her.key, "уют", "полночь: в 23:00 ещё вечер");
+  assert.equal(logic.demoLook(0, { minute: 30, hours: { bed: 0 } }).her.key, "сон", "полночь: в 0:30 уже спит");
+  for (const bed of [12 * 60, 12 * 60 + 1, 14 * 60, 2 * 60, 5 * 60]) {
+    assert.equal(logic.demoLook(23, { minute: 0, hours: { bed } }).her.key, "сон", `bed=${bed}: 23:00 — сон`);
+    // Полдень: днём человек не спит, но раз он назвал час сна в полдень, то в полдень она уже спит — по названному
+    // часу. Главное — сутки не уехали: 22:00 и 23:00 у неё вечер, а не «дело» из-за сдвига на сутки вперёд.
+    assert.notEqual(logic.demoLook(22, { minute: 0, hours: { bed } }).her.key, "дело", `bed=${bed}: 22:00 — вечер, а не утро`);
+    assert.equal(logic.demoLook(2, { minute: 0, hours: { bed } }).her.key, "сон", `bed=${bed}: 2:00 — сон`);
+  }
+  // Верхняя граница: «без десяти полночь» — ещё вечер; позже сердце прижимает к ней же (`BED_SPAN`), поэтому
+  // «сон в 23:55» — это и есть 23:50, и в 23:00 она ещё не спит.
+  for (const bed of [23 * 60 + 50, 23 * 60 + 55]) {
+    assert.equal(logic.demoLook(23, { minute: 0, hours: { bed } }).her.key, "уют", `bed=${bed}: 23:00 — ещё вечер`);
+    assert.equal(logic.demoLook(23, { minute: 55, hours: { bed } }).her.key, "сон", `bed=${bed}: 23:55 — уже спит`);
+  }
+});
+
+test("0.76.12: взгляд у чтения на ковре в обоих прежних нарядах — заплаткой, без новой позы", () => {
+  for (const name of ["read2", "home-read2"]) {
+    const sprite = SPRITES[name];
+    assert.ok(sprite.lookr, `${name}: добавлен взгляд`);
+    assert.deepEqual([sprite.lookr.x, sprite.lookr.y, sprite.lookr.w, sprite.lookr.h], [170, 88, 114, 44]);
+    assert.match(drawSprite(name, sprite), new RegExp(`id="r-her-${name}-lookr"`, "u"));
+    assert.ok(sprite.blink && sprite.smile, `${name}: прежняя мимика осталась`);
+    assert.match(sprite.lookr.src, /^data:image\/webp;base64,/u);
+  }
+});
+
+test("0.76.13: короткое «проснулась» тоже не нарушает тихий час", () => {
+  const state = { ready: true, part: "день", her: { key: "дело" } };
+  assert.equal(logic.voiceFor("woke", state), "awake");
+  for (const quiet of [1, 60_000]) {
+    assert.equal(logic.maySay({ ...state, quiet }), false);
+    assert.equal(logic.voiceFor("woke", { ...state, quiet }), "");
+  }
+});
+
+test("0.76.13: новые глаза и улыбки не меняют геометрию поз и проходят защиту заплаток", () => {
+  for (const name of ["tea4", "home-tea4", "play", "home-play"]) {
+    const sprite = SPRITES[name], gaze = sprite.lookr;
+    assert.deepEqual([gaze.x, gaze.y, gaze.w, gaze.h], [sprite.blink.x, sprite.blink.y, sprite.blink.w, sprite.blink.h]);
+    assert.match(drawSprite(name, sprite), new RegExp(`id="r-her-${name}-lookr"`, "u"));
+  }
+  for (const name of ["tired2", "home-tired2", "pajama-tired2", "hoodie-tea", "hoodie-read", "hoodie-work"]) {
+    assert.match(drawSprite(name, SPRITES[name]), new RegExp(`id="r-her-${name}-smile"`, "u"));
+  }
+});
+
+test("0.76.14: маска головы с метёлкой в худи не обрезает улыбку и веки", () => {
+  const sprite = SPRITES["hoodie-tidy"], data = HER_SPRITES["hoodie-tidy"];
+  const eyeX = sprite.blink.x + sprite.blink.w / 2;
+  assert.ok(Math.abs(data.head[0] * sprite.w - eyeX) < sprite.blink.w / 4, "центр мягкой маски головы должен приходиться на лицо");
+  assert.match(drawSprite("hoodie-tidy", sprite), /id="r-her-hoodie-tidy-smile"/u);
 });

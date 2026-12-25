@@ -471,7 +471,9 @@ test("очередь отложенных вопросов знает грани
   const first = await queue.take();
   assert.equal(first.item.prompt, "а");
   await queue.giveBack(first.item);
-  assert.equal((await queue.take()).item.prompt, "а", "вернули — снова первый");
+  const again = (await queue.take()).item;
+  assert.equal(again.prompt, "а", "вернули — снова первый");
+  assert.equal(await queue.settle(again), true, "снять можно только подтверждённый ответ");
   at += DAY + 1;
   assert.deepEqual(await queue.take(), { item: null, dropped: 2 }, "вчерашний вопрос уже не вопрос");
 });
@@ -512,4 +514,35 @@ test("отложенный ответ, досланный ночью, её не 
   await dark.tick({ ...KEY, tick: true });
   assert.deepEqual(toChat(OWNER).map(item => item.text), ["Дождь стучит по стеклу."], "отложенный ответ дошёл без приставки");
   assert.equal(room()?.woke ?? null, null, "досланный ответ её в комнате не будит");
+});
+
+test("0.76.0, хвост: вопрос, записанный под лимит, ждёт названного срока и приходит сам — без нового сообщения человека", async () => {
+  reset();
+  let at = Date.UTC(2026, 10, 11, 9, 0);
+  const h = heart({}, { now: () => at });
+  const queries = () => sdk().fetches.filter(item => String(item.url).endsWith("/chat/completions")).length;
+  // Провайдер назвал срок: полчаса. Она обещает «примерно после 12:30» — и очередь помнит этот же срок.
+  sdk().fetchQueue.push(refuses(429, { code: "rate_limit_exceeded", headers: { "retry-after": "1800" } }));
+  const asked = message("сколько планет в Солнечной системе?");
+  await h.onMessage(asked, KEY);
+  assert.match(last(), /примерно после 12:30/u);
+  assert.equal((await h.status()).queue, 1);
+  const kept = JSON.parse(sdk().kv.get("heart:queue:v1"));
+  assert.equal(kept.items[0].after, at + 1800_000, "срок лёг в очередь");
+
+  // Удар будильника через минуту: до срока вопроса не трогаем — ни запроса к модели, ни нового отказа.
+  const before = queries();
+  at += 60_000;
+  await h.tick(KEY);
+  assert.equal(queries() - before, 0, "рано — модели не спрашивали");
+  assert.equal((await h.status()).queue, 1, "вопрос на месте");
+
+  // Срок пришёл: ответ уходит сам, ответом на тот самый вопрос, и очередь пуста.
+  sdk().fetchQueue.push(says("Возвращаюсь к вопросу: планет восемь."));
+  at += 1801_000;
+  await h.tick(KEY);
+  const late = toChat(5).at(-1);
+  assert.equal(late.text, "Возвращаюсь к вопросу: планет восемь.");
+  assert.equal(late.reply_parameters?.message_id, asked.message_id, "ответ привязан к вопросу");
+  assert.equal((await h.status()).queue, 0);
 });

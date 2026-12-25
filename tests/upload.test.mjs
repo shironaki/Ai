@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
-const { slim, sameProgram, modules, runBody, KEPT, slimPage, pageFiles } = await import("../scripts/slim.mjs");
+const { slim, slimCloud, sameProgram, modules, runBody, KEPT, slimPage, pageFiles } = await import("../scripts/slim.mjs");
 
 /**
  * Пределы — не «сколько берёт облако» (этого никто не сказал), а «сколько заведомо проходило»:
@@ -84,9 +84,9 @@ test("облегчение: каждый модуль проекта читае�
   // Данные игр — одним модулем (0.49.1): пять прежних файлов в коде не лежат.
   assert.ok(paths.includes("lib/data/games.js"));
   for (const old of ["words", "riddles", "animals", "quest", "party"]) assert.ok(!paths.includes(`lib/data/${old}.js`), `lib/data/${old}.js сложен в lib/data/games.js`);
-  const heart = readFileSync(join(ROOT, "tgcloud/lib/heart.js"), "utf8"), light = slim(heart);
+  const heart = readFileSync(join(ROOT, "tgcloud/lib/heart.js"), "utf8"), light = slimCloud(heart);
   assert.equal(light.split("\n").length, heart.split("\n").length);
-  assert.match(light, /^export const BUILD = "\d+\.\d+\.\d+";$/mu);
+  assert.match(light, /^export const BUILD="\d+\.\d+\.\d+";$/mu);
   assert.ok(sameProgram(heart, light), "та же программа, и комментариев в ней не осталось");
   assert.ok(!light.includes("Сборка сердца. Её видно в /status"), "комментарий над номером сборки ушёл");
   assert.ok(Buffer.byteLength(light) < Buffer.byteLength(heart) * 0.85, "сердце легче хотя бы на седьмую часть");
@@ -98,7 +98,7 @@ test("сторож веса: запрос репетиции и каждый м�
   let before = 0, after = 0;
   for (const path of modules(ROOT)) {
     const text = readFileSync(join(ROOT, "tgcloud", path), "utf8");
-    light[path] = KEPT.includes(path) ? text : slim(text);
+    light[path] = KEPT.includes(path) ? text : slimCloud(text);
     before += Buffer.byteLength(text);
     after += Buffer.byteLength(light[path]);
     assert.ok(Buffer.byteLength(light[path]) <= MODULE_LIMIT, `${path}: ${Buffer.byteLength(light[path])} байт после облегчения — больше ${MODULE_LIMIT}. Разделите модуль`);
@@ -110,6 +110,7 @@ test("сторож веса: запрос репетиции и каждый м�
   assert.ok(after < before * 0.9, `комментарии — заметная часть кода: ${before} → ${after} байт`);
   assert.ok(body <= BODY_LIMIT, `в облако одним запросом уходит ${body} байт — больше ${BODY_LIMIT}. Облегчайте код (docs/IDEAS.md, «Вес кода для облака»), предел не поднимать`);
   assert.ok(body > 1_000_000, "счёт не пустой: в запросе весь код");
+  assert.ok(body <= BODY_LIMIT - 50_000, `запас ${BODY_LIMIT - body} байт — меньше 50 КБ: нужен следующий рычаг облегчения, а не ужим заметок по одной`);
   // Сам счёт: тело — карта «модуль без .js → текст» одним JSON, как у `tgcloud run`.
   assert.equal(runBody({ "handlers/message.js": "export default 1;\n" }), Buffer.byteLength("{\"module\":\"handlers/message\",\"sources\":{\"handlers/message\":\"export default 1;\\n\"},\"args\":{\"chat\":{\"id\":1,\"type\":\"private\"},\"from\":{\"id\":1},\"text\":\"/start\"},\"ctx\":{\"testRun\":true}}"));
 });
@@ -137,12 +138,12 @@ test("скрипт облегчения: в копии для облака — �
     const done = run();
     assert.equal(done.status, 0, done.stderr);
     assert.deepEqual(JSON.parse(done.stdout), before);
-    assert.equal(readFileSync(join(dir, "tgcloud/lib/heart.js"), "utf8"), "\nexport const BUILD = \"1.0.0\";\n");
-    assert.equal(readFileSync(join(dir, "tgcloud/handlers/message.js"), "utf8"), "\nexport default async function () { return 1; }\n");
+    assert.equal(readFileSync(join(dir, "tgcloud/lib/heart.js"), "utf8"), "\nexport const BUILD=\"1.0.0\";\n");
+    assert.equal(readFileSync(join(dir, "tgcloud/handlers/message.js"), "utf8"), "\nexport default async function(){return 1;}\n");
     // Схема базы не облегчается: её текст платформа сравнивает с прежним.
     assert.deepEqual([...KEPT], ["schema.js"]);
     assert.equal(readFileSync(join(dir, "tgcloud/schema.js"), "utf8"), "// схема\nexport default {};\n");
-    assert.equal(readFileSync(join(dir, "tgcloud/lib/data/table.js"), "utf8"), "export const TABLE = [\"// не комментарий\"];\n");
+    assert.equal(readFileSync(join(dir, "tgcloud/lib/data/table.js"), "utf8"), "export const TABLE=[\"// не комментарий\"];\n");
     assert.match(readFileSync(join(dir, "tgcloud/static/page.js"), "utf8"), /не модуль проекта/u);
     assert.ok(before.after < before.before && before.body < before.bodyBefore);
 
@@ -164,7 +165,7 @@ test("скрипт облегчения: в копии для облака — �
     assert.equal(run("--size").status, 0, "а посчитать вес можно и там");
     // Одноразовая копия (кнопка в GitHub Actions) — папка с .git, но беречь в ней нечего.
     assert.equal(run("--here").status, 0);
-    assert.equal(readFileSync(join(dir, "tgcloud/lib/heart.js"), "utf8"), "\nexport const BUILD = \"1.0.1\";\n");
+    assert.equal(readFileSync(join(dir, "tgcloud/lib/heart.js"), "utf8"), "\nexport const BUILD=\"1.0.1\";\n");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -184,7 +185,7 @@ test("страница уходит без комментариев (0.51.0): т
     writeFileSync(join(dir, "tgcloud/handlers/message.js"), "/** Обработчик. */\nexport default async function () { return 1; }\n");
     writeFileSync(join(dir, "miniapp/index.html"), "<!doctype html><!-- разметка остаётся как есть --><title>Комната</title>\n");
     writeFileSync(join(dir, "miniapp/app.js"), "// страница\nimport { step } from \"./logic.js\"; /* посреди строки */ step();\n");
-    writeFileSync(join(dir, "miniapp/logic.js"), "/**\n * Логика.\n */\nexport const step = () => \"// не комментарий\";\n");
+    writeFileSync(join(dir, "miniapp/logic.js"), "/**\n * Логика.\n */\nexport const step=()=>\"// не комментарий\";\n");
     writeFileSync(join(dir, "miniapp/her/tea.js"), "export default { w: 1, h: 1, src: \"data:image/webp;base64,AAAA\" };\n");
     assert.deepEqual(pageFiles(dir), ["app.js", "logic.js"]);
     const script = join(ROOT, "scripts/slim.mjs");
@@ -199,8 +200,8 @@ test("страница уходит без комментариев (0.51.0): т
     const done = run();
     assert.equal(done.status, 0, done.stderr);
     assert.deepEqual(JSON.parse(done.stdout), sized);
-    assert.equal(readFileSync(join(dir, "miniapp/app.js"), "utf8"), "\nimport { step } from \"./logic.js\"; step();\n");
-    assert.equal(readFileSync(join(dir, "miniapp/logic.js"), "utf8"), "\n\n\nexport const step = () => \"// не комментарий\";\n", "номера строк страницы — те же: журнал её ошибок называет строку репозитория");
+    assert.equal(readFileSync(join(dir, "miniapp/app.js"), "utf8"), "\nimport{step}from\"./logic.js\";step();\n");
+    assert.equal(readFileSync(join(dir, "miniapp/logic.js"), "utf8"), "\n\n\nexport const step=()=>\"// не комментарий\";\n", "номера строк страницы — те же: журнал её ошибок называет строку репозитория");
     assert.equal(readFileSync(join(dir, "miniapp/index.html"), "utf8"), html);
     assert.equal(readFileSync(join(dir, "miniapp/her/tea.js"), "utf8"), picture);
     assert.equal(sized.page, Buffer.byteLength(html) + Buffer.byteLength(readFileSync(join(dir, "miniapp/app.js"))) + Buffer.byteLength(readFileSync(join(dir, "miniapp/logic.js"))));
@@ -216,7 +217,7 @@ test("страница уходит без комментариев (0.51.0): т
     assert.equal(said.page, said.pageBefore);
     assert.equal(said.pageFiles, 0);
     assert.match(readFileSync(join(dir, "miniapp/app.js"), "utf8"), /страница/u, "пишется всё или ничего");
-    assert.equal(readFileSync(join(dir, "tgcloud/handlers/message.js"), "utf8"), "\nexport default async function () { return 2; }\n");
+    assert.equal(readFileSync(join(dir, "tgcloud/handlers/message.js"), "utf8"), "\nexport default async function(){return 2;}\n");
     // Функция для тестов и листов: то же без запуска скрипта; страницы нет — пустой итог, и строка скрипта прежняя.
     assert.deepEqual(slimPage(join(dir, "tgcloud")), {});
   } finally { rmSync(dir, { recursive: true, force: true }); }
@@ -224,10 +225,115 @@ test("страница уходит без комментариев (0.51.0): т
 
 test("страница проекта облегчается целиком: каждый её файл проходит сверку, комментариев в ней — больше четверти", () => {
   const before = pageFiles(ROOT).reduce((sum, name) => sum + Buffer.byteLength(readFileSync(join(ROOT, "miniapp", name), "utf8")), 0);
-  const after = pageFiles(ROOT).reduce((sum, name) => sum + Buffer.byteLength(slim(readFileSync(join(ROOT, "miniapp", name), "utf8"))), 0);
+  const after = pageFiles(ROOT).reduce((sum, name) => sum + Buffer.byteLength(slimCloud(readFileSync(join(ROOT, "miniapp", name), "utf8"))), 0);
   assert.deepEqual(pageFiles(ROOT), ["album.js", "app.js", "logic.js", "scene.js", "sound.js"]);
   assert.ok(after < before * 0.75, `код страницы: ${before} → ${after} байт`);
   const said = slimPage(ROOT, { write: false });
   assert.equal(said.pageError, undefined);
   assert.equal(said.pageFiles, 5);
+});
+
+
+test("облачное облегчение: отступы уходят только между лексемами, строки и String.raw побайтно прежние", async () => {
+  const source = [
+    "  // шапка",
+    "  export function value() {",
+    "    const text = String.raw`первая",
+    "      вторая \\n ${",
+    "        2 + 3",
+    "      } конец`;",
+    "    const str = '  пробелы внутри строки  ';",
+    "    const re = /  [a-z]+  /u;",
+    "    return [text, str, re.source];",
+    "  }",
+    "  export function stop() {",
+    "    return // ASI",
+    "      123;",
+    "  }",
+    "",
+  ].join("\n");
+  const out = slimCloud(source);
+  assert.ok(out.includes("\nexport function value(){\nconst text="), "убраны отступы кода");
+  assert.ok(out.includes("\n      вторая"), "отступ внутри шаблона — данные, не код");
+  assert.ok(sameProgram(source, out));
+  assert.equal(out.split("\n").length, source.split("\n").length);
+  assert.equal(slimCloud(out), out, "повторное облегчение ничего не меняет");
+  const load = text => import(`data:text/javascript;base64,${Buffer.from(text).toString("base64")}`);
+  const [before, after] = await Promise.all([load(source), load(out)]);
+  assert.deepEqual(after.value(), before.value());
+  assert.equal(after.stop(), undefined, "перенос после return сохранён");
+  for (const newline of ["\n", "\r\n", "\r", "\u2028", "\u2029"]) {
+    const text = `  export function f() {${newline}\treturn${newline}    1;${newline}}${newline}`;
+    assert.equal(slimCloud(text), `export function f(){${newline}return${newline}1;${newline}}${newline}`);
+  }
+});
+
+test("облачное облегчение: на текущем проекте освобождает хотя бы 200 КБ без потери строк", () => {
+  let before = 0, after = 0;
+  for (const path of modules(ROOT).filter(path => !KEPT.includes(path))) {
+    const source = readFileSync(join(ROOT, "tgcloud", path), "utf8");
+    const old = slim(source), out = slimCloud(source);
+    assert.ok(sameProgram(source, out), path);
+    assert.equal(out.split("\n").length, source.split("\n").length, path);
+    before += Buffer.byteLength(old); after += Buffer.byteLength(out);
+  }
+  assert.ok(before - after >= 200_000, `сэкономлено ${before - after} байт`);
+});
+
+
+test("0.76.9: горизонтальные пробелы уплотняются, но числа, операторы и regexp не склеиваются", async () => {
+  assert.equal(slimCloud('export const value = { name: 1, list: [2, 3] };\n'), 'export const value={name:1,list:[2,3]};\n');
+  const cases = [
+    'export const value = 1 .toString();',
+    'export const value = .5 + 1;',
+    'let a = 1, b = 2; export const value = a + ++b;',
+    'let a = 3, b = 2; export const value = a - --b;',
+    'export const value = 8 / /xx/.source.length;',
+    'export const value = /x/ instanceof RegExp;',
+    'export const value = typeof {} === "object";',
+    'const a = "x"; export const value = a in { x: 1 };',
+    'let a = 3; export const value = a-- > 0;',
+    'let a = 1; export const value = a < ! --a;',
+    'let a = 1; export const value = a ? .5 : .25;',
+    'export const value = (function () { return\n123; })();',
+    'const obj = { n: 2 }; export const value = obj?.n ?? 1;',
+    'class C { #x = 1; get() { return this.#x; } } export const value = new C().get();',
+    'const имя = "кот"; export const value = имя in { кот: true };',
+    'export const value = String.raw`строка\n  пробелы \\n ${ 2 + 3 }`;',
+  ];
+  for (const source of cases) {
+    const out = slimCloud(source);
+    assert.ok(sameProgram(source, out), source);
+    assert.equal(out.split("\n").length, source.split("\n").length);
+    assert.equal(slimCloud(out), out, source);
+    const load = text => import(`data:text/javascript;base64,${Buffer.from(text).toString("base64")}`);
+    const [a, b] = await Promise.all([load(source), load(out)]);
+    assert.deepEqual(b.value, a.value, source);
+  }
+});
+
+test("0.76.15: страница уплотняет разделители как облако, не меняя лексемы, ASI и номера строк", () => {
+  const dir = mkdtempSync(join(tmpdir(), "heart-page-spaces-"));
+  const text = 'export function answer () {\n  return\n  `строка  с  пробелами ${ 1 + 2 }`;\n}\n';
+  try {
+    mkdirSync(join(dir, "miniapp")); writeFileSync(join(dir, "miniapp/app.js"), text);
+    slimPage(dir);
+    const out = readFileSync(join(dir, "miniapp/app.js"), "utf8");
+    assert.equal(out, slimCloud(text));
+    assert.ok(sameProgram(text, out));
+    assert.equal(out.split("\n").length, text.split("\n").length);
+    assert.ok(out.includes("строка  с  пробелами"));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+
+test("0.76.15: вес страницы экономится уплотнением, а не переносом кода или поднятием предела", () => {
+  let old = 0, compact = 0;
+  for (const name of pageFiles(ROOT)) {
+    const source = readFileSync(join(ROOT, "miniapp", name), "utf8");
+    const light = slimCloud(source);
+    assert.ok(sameProgram(source, light), name);
+    old += Buffer.byteLength(slim(source)); compact += Buffer.byteLength(light);
+  }
+  assert.ok(old - compact > 40000, `${old} → ${compact}`);
 });

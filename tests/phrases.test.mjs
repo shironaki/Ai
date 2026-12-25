@@ -386,7 +386,9 @@ test("словарь 0.33.0: знания наизусть — меры, кал�
   // А просьба остаётся просьбой: ID, погода, картинка.
   assert.match(await said("мой ид"), /Номер \(ID\): 5/u);
   assert.match(await said("ид"), /Номер \(ID\): 5/u);
-  assert.match(await said("покажи профиль"), /этим занимается Юи/u);
+  // 0.73.0: профиль — не её умение, и в отказе больше нет чужого имени: человек читал «этим занимается Юи» как
+  // «здесь меня урезали». Вместо этого — что у неё есть.
+  assert.match(await said("покажи профиль"), /не входит в мои умения/u);
   const { FACT_QUESTION } = await import("../tgcloud/lib/heart.js");
   for (const asked of ["ид", "мой ид", "какой у меня id", "покажи мой ид, пожалуйста", "моя роль", "уровень"]) assert.ok(FACT_QUESTION.test(asked), asked);
   for (const greeting of ["ид мубарак", "Ид мубарак!", "ид саид", "Ид аль-Фитр уже скоро", "ид уль-адха", "Ид Фитр"]) assert.ok(!FACT_QUESTION.test(greeting), greeting);
@@ -401,7 +403,7 @@ test("словарь 0.33.0: знания наизусть — меры, кал�
 test("словарь 0.33.0: блок знаний и у хозяина доходит до словаря — «выучи», уроки и настройки его не перехватывают", async () => {
   const ABOUT = ["ты учишься", "как тебя учить", "откуда ты знаешь", "ты обижаешься", "как с тобой подружиться", "почему ты устаешь", "ты читаешь файлы", "ты знаешь киблу", "ты напоминаешь о посте", "ты все записываешь"];
   const block = SECTIONS.filter(item => /^!?знание:/u.test(item.n) || ABOUT.includes(item.n));
-  assert.equal(block.length, 101, "в блоке 0.33.0 — 101 тема");
+  assert.equal(block.length, 130, "129 прежних тем знаний и новая в 0.76.37");
   reset();
   const h = heart({ PHRASES: true, SOURCES: true, AI_MODELS: [] }, { now: () => NOON, random: () => 0 });
   const missed = [];
@@ -484,4 +486,62 @@ test("словарь целиком: список «забирает умени�
   assert.deepEqual([...SKILL].filter(said => !all.has(said)), [], "реплики из списка умений в документе больше нет");
   assert.ok(all.size >= 8000, `реплик: ${all.size}`);
   assert.deepEqual([...new Set(SPOKEN.map(item => partOf(item.n)))].sort((a, b) => a - b), [...Array(PARTS).keys()], "каждая часть не пуста");
+});
+
+
+test("знание0.76.32: зрачковыйрефлекс — физическийвопрос, не медицинскийдиагноз", () => {
+  for (const text of ["почему зрачки сужаются на свету", "зачем зрачки расширяются в темноте", "что регулирует количество света в глазу"]) {
+    assert.deepEqual(book.match(text), ["знание: зрачковый рефлекс"], text);
+    const answer = book.pick("знание: зрачковый рефлекс", { level: "first", part: "день", isPrivate: true });
+    assert.match(answer, /радужк/u);
+    assert.match(answer, /не диагноз/u);
+  }
+  assert.equal(book.match("поставь диагноз по размеру зрачков"), null);
+});
+
+
+test("знание0.76.33: северное сияние — возбуждение атмосферы, не горящие звёзды", () => {
+  for (const text of ["почему бывает северное сияние", "откуда берется полярное сияние", "почему сияние зеленое"]) assert.deepEqual(book.match(text), ["знание: полярное сияние"], text);
+  const answer = book.pick("знание: полярное сияние", { level: "first", part: "день", isPrivate: true });
+  assert.match(answer, /кислород/u); assert.match(answer, /азот/u);
+});
+
+
+test("знание0.76.34: приливы — разность притяжения, не только фазы Луны", async () => {
+  for (const text of ["почему бывают приливы и отливы", "как луна влияет на приливы", "почему высота прилива разная"]) assert.deepEqual(book.match(text), ["знание: приливы и отливы"], text);
+  const answer = book.pick("знание: приливы и отливы", { level: "first", part: "день", isPrivate: true });
+  assert.match(answer, /Лун/u); assert.match(answer, /Солнц/u); assert.match(answer, /берег/u);
+  for (const id of [5, OWNER]) {
+    reset(); await heart(ON, { now: () => NOON }).onMessage(message("почему бывают приливы и отливы", { id }), KEY);
+    assert.match(last(id), /Лун/u); assert.equal(chats().length, 0);
+  }
+});
+
+test("знание0.76.35: тайм-аут не доказывает, что операция не выполнилась", async () => {
+  const text = "что означает сетевой тайм аут";
+  assert.deepEqual(book.match(text), ["знание: сетевой тайм-аут"]);
+  const answer = book.pick("знание: сетевой тайм-аут", { level: "first", part: "день", isPrivate: true });
+  assert.match(answer, /не.*доказывает/u);
+  for (const id of [5, OWNER]) {
+    reset(); await heart(ON, { now: () => NOON }).onMessage(message(text, { id }), KEY);
+    assert.match(last(id), /ответ/u); assert.equal(chats().length, 0);
+  }
+});
+
+test("знание0.76.36: мыльный пузырь и поверхностное натяжение", async () => {
+  const text = "почему мыльный пузырь круглый";
+  assert.deepEqual(book.match(text), ["знание: форма мыльного пузыря"]);
+  for (const id of [5, OWNER]) {
+    reset(); await heart(ON, { now: () => NOON }).onMessage(message(text, { id }), KEY);
+    assert.match(last(id), /натяжени/u); assert.match(last(id), /сфер/u); assert.equal(chats().length, 0);
+  }
+});
+
+test("знание0.76.37: скороварка повышает температуру кипения давлением", async () => {
+  const text = "почему скороварка готовит быстрее";
+  assert.deepEqual(book.match(text), ["знание: давление в скороварке"]);
+  for (const id of [5, OWNER]) {
+    reset(); await heart(ON, { now: () => NOON }).onMessage(message(text, { id }), KEY);
+    assert.match(last(id), /давлени/u); assert.match(last(id), /температур/u); assert.equal(chats().length, 0);
+  }
 });

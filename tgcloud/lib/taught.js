@@ -89,6 +89,8 @@ export const clearsShownList = (text) => { const bare = bareOf(text); return Boo
 
 /** Учат без кавычек и без двоеточия: «на го встр отвечай давай встретимся». Где кончается фраза — не угадать. */
 const TEACH_BARE = new RegExp(`^(?:а\\s+)?на\\s+([^«»"“”„:—–]{1,60}?)\\s+${SAY}\\s+([^:—–\\s].*)$`, "iu");
+/** Фраза целиком латиницей — «kandey sen», «hello there»: в русском разговоре это и есть чужая фраза. */
+const LATIN = /^[a-z][a-z0-9 '`’\-!?.,]*$/iu;
 /** «На вопросы отвечай коротко», «на грубость отвечай вежливо» — пожелание о манере, а не урок. */
 const NOT_A_PHRASE = /^(?:это|то|все|всё|такое|вопросы?|сообщения|письма|звонки|грубость|хамство|оскорбления|критику|комплименты|просьбы|шутки|них|нее|него|меня|нас)$/iu;
 
@@ -105,6 +107,8 @@ export function parseTeach(text) {
   if (LIST.test(bare)) return { list: true };
   if (UNHEARD_CLEAR.test(bare)) return { unheardClear: true };
   if (UNHEARD.test(bare)) return { unheard: true };
+  if (/^(?:какая|какие)\s+(?:реплика|реплики|фраза|фразы)\s+(?:ушла|ушли|исчезла|исчезли)(?:\s+из\s+списка)?$/iu.test(bare)) return { unheardGone: true };
+  if (/^что\s+за\s+(?:реплика|реплики|фраза|фразы)$/iu.test(bare)) return { unheardGone: true, loose: true };
   const row = bare.toLowerCase().match(UNHEARD_ROW);
   if (row) return { unheardRow: Number(row[1]) };
   const drop = bare.match(DROP);
@@ -119,7 +123,13 @@ export function parseTeach(text) {
   if (loose) {
     const when = unquote(loose[1]), say = unquote(loose[2]);
     // «На звонки не отвечай никому» — запрет, а не урок: «не» перед «отвечай» или сразу после.
-    if (when && say && !NOT_A_PHRASE.test(when) && !/(?:^|\s)не$/iu.test(when) && !/^не(?:\s|$)/iu.test(say) && say.split(" ").length <= 12) return { hint: { when, say } };
+    if (when && say && !NOT_A_PHRASE.test(when) && !/(?:^|\s)не$/iu.test(when) && !/^не(?:\s|$)/iu.test(say) && say.split(" ").length <= 12) {
+      // Латинская фраза — граница известна (08.12.2026, письмо 92: «kandey sen»). В русской речи латиница — это и
+      // есть чужая фраза, которую просят запомнить; в ней не бывает «на вопросы» и «на грубость». Такую учим сразу,
+      // без переспроса про двоеточие: иначе телефон с латинской раскладкой не мог научить её ничему.
+      if (LATIN.test(when)) return { add: { when, say } };
+      return { hint: { when, say } };
+    }
   }
   return null;
 }
@@ -319,7 +329,7 @@ export function createTaught({ store = null, now = () => Date.now(), random = Ma
       let removed = 0, touched = false;
       for (const key of gone) if (key in map) { delete map[key]; removed += 1; }
       if (build) for (const key of kept) if (key in map) { map[key] = { ...map[key], b: build, c: now() }; touched = true; }
-      if (removed || touched) await store.set(UNHEARD_KEY, { ...saved, map, at: now() });
+      if ((removed || touched) && !await store.set(UNHEARD_KEY, { ...saved, map, at: now() })) return 0;
       return removed;
     } catch { return 0; }
   }

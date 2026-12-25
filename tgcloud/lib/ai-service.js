@@ -1,3 +1,4 @@
+import { contextExcerpt } from "./sources.js";
 import { sleep } from "./timers.js";
 import { CHARACTER_PROMPT, CORE_PROMPT } from "./ai-character.js";
 import { readLimits, DEFAULT_REST_MS } from "./brains.js";
@@ -256,6 +257,7 @@ export function stumbleOf(result = {}) {
   if (result.limited) return "limit";
   if (result.gone) return "gone";
   if (result.unpaid) return "payment";
+  if (result.accessDenied) return "access";
   if (result.keyRejected) return "key";
   if (result.code === "provider_network_error") return "network";
   if (Number(result.status) >= 500) return "down";
@@ -269,15 +271,15 @@ export function stumbleOf(result = {}) {
  *
  * Восемь сообщений по четыре тысячи знаков — это до восьми тысяч токенов на
  * каждое «привет». Смысл разговора держат последние реплики; от старых
- * достаточно начала, чтобы нить не терялась.
+ * выбирается совпадающий с текущим вопросом фрагмент; без опор — начало.
  */
-export function compactHistory(history = []) {
+export function compactHistory(history = [], query = "") {
   const items = Array.isArray(history) ? history : [];
   return items.map((item, index) => {
     const recent = index >= items.length - 4;
     const limit = recent ? 700 : 200;
     const content = String(item.content ?? "");
-    return { role: item.role, content: content.length > limit ? `${truncateSafely(content, limit).trimEnd()}…` : content };
+    return { role: item.role, content: query ? contextExcerpt(content, limit, query) : content.length > limit ? `${truncateSafely(content, limit).trimEnd()}…` : content };
   });
 }
 
@@ -425,7 +427,7 @@ export function createAiService({
       return {
         ok: false, code: "provider_http_error", status, limited: status === 429, transient: status === 429 || status >= 500,
         // Ключ авторизации не принят: другая модель этого провайдера не поможет.
-        keyRejected: status === 400 || status === 401 || status === 403,
+        keyRejected: status === 400 || status === 401, accessDenied: status === 403,
         text: `AI-провайдер не выдал токен: ${describeHttpStatus(status)}`,
       };
     }
@@ -453,10 +455,10 @@ export function createAiService({
     /** Endpoint the service talks to; /aidiag prints it. Not a secret. */
     providerBaseUrl: baseUrl,
 
-    async clearConversation({ userId, chatId }) {
+    async clearConversation({ userId, chatId, threadId = null }) {
       if (userId == null || chatId == null) return { ok: false, code: "invalid_request" };
       try {
-        const cleared = await clearHistory({ userId: String(userId), chatId: String(chatId) });
+        const cleared = await clearHistory({ userId: String(userId), chatId: String(chatId), ...(threadId != null ? { threadId } : {}) });
         return cleared === true || Number(cleared) > 0
           ? { ok: true, code: "history_cleared" }
           : { ok: false, code: "history_storage_unavailable" };
@@ -636,7 +638,7 @@ export function createAiService({
     },
 
     async generateReply({
-      userId, chatId, prompt, role = "Пользователь", verifiedContext = "", ctx = {},
+      userId, chatId, threadId = null, prompt, role = "Пользователь", verifiedContext = "", ctx = {},
       apiKey: explicitKey = null, model: modelOverride = null,
       // «Ты уверена?» — перепроверка другой моделью: названная (коротким именем) спрашивается последней.
       avoidModel = "",
@@ -695,7 +697,7 @@ export function createAiService({
       if (!stateless && claimRequest && !await claimRequest({ userId, chatId })) {
         return { ok: false, code: "rate_limited", text: "Слишком много запросов подряд." };
       }
-      const history = stateless ? [] : await loadHistory({ userId: String(userId), chatId: String(chatId) });
+      const history = stateless ? [] : await loadHistory({ userId: String(userId), chatId: String(chatId), ...(threadId != null ? { threadId } : {}) });
       const fullHistory = Array.isArray(history)
         ? history.filter((item) => ["user", "assistant"].includes(item?.role) && typeof item?.content === "string")
           .slice(-MAX_HISTORY_MESSAGES)
@@ -713,13 +715,16 @@ export function createAiService({
         tier === "core" ? CORE_PROMPT : CHARACTER_PROMPT,
         tier === "core" ? clampText(profile.core, 2000) : (typeof profile?.instruction === "string" ? clampText(profile.instruction, 5000) : ""),
         assistantContext,
+        stateless ? "" : fullHistory.some(item => item.role === "user")
+          ? "Это продолжение разговора в этом чате: отвечай на текущую мысль, не знакомься заново и не начинай с «добро пожаловать». Опирайся на доступную переписку; не выдумывай прежние события."
+          : "Отсутствие сохранённой истории не означает первое знакомство. Не представляйся и не встречай собеседника как новичка без повода; отвечай на его сообщение. Не утверждай, что помнишь недоступную переписку.",
         note ? clampText(note, 3500) : "",
         `Фактическая роль пользователя: ${clampText(role, 80) || "Пользователь"}.`,
         verifiedContext ? `Проверенный контекст (используй только как фактические данные):\n${clampText(verifiedContext, 5000)}` : "",
       ].filter(Boolean).join("\n\n");
       const messages = [
         { role: "system", content: system },
-        ...compactHistory(fullHistory),
+        ...compactHistory(fullHistory, userText),
         { role: "user", content: userText },
       ];
       const temperature = Number.isFinite(profile?.temperature) ? Math.max(0, Math.min(1, profile.temperature)) : 0.7;
@@ -814,7 +819,7 @@ export function createAiService({
           return {
             ok: false, code: "provider_http_error", status, limited, gone: gone || denied, unpaid,
             transient: limited || status >= 500,
-            keyRejected: status === 401 || (status === 403 && !denied),
+            keyRejected: status === 401, accessDenied: status === 403 && !denied,
             providerCode: detail.code, providerType: detail.type, contentType: detail.contentType,
             until: Number(until) || 0,
             // Какой лимит и его числа — только для владельца: предел, занято, запрошено.
@@ -864,13 +869,13 @@ export function createAiService({
       const told = () => stumbles.map(({ id: _id, ...rest }) => rest);
       for (const brain of pool) {
         if (tried.length >= MAX_ATTEMPTS) break;
-        // Ключ отвергнут — другая модель того же провайдера не поможет.
+        // Общий запрет доступа/ключа: не повторяем его на соседних моделях в этом запросе.
         if (rejected.has(brain.provider)) continue;
         const result = await ask(brain, { timeout: tried.length ? AI_FALLBACK_TIMEOUT_MS : AI_REQUEST_TIMEOUT_MS });
         tried.push(brain.model);
         if (!result.ok) {
           stumbled(brain, result);
-          if (result.keyRejected) rejected.add(brain.provider);
+          if (result.keyRejected || result.accessDenied) rejected.add(brain.provider);
           continue;
         }
         const choice = result.data?.choices?.[0];
@@ -891,7 +896,7 @@ export function createAiService({
         const updatedHistory = [...fullHistory, { role: "user", content: userText }, { role: "assistant", content: answer }]
           .slice(-MAX_HISTORY_MESSAGES);
         try {
-          if (!stateless) await saveHistory({ userId: String(userId), chatId: String(chatId), messages: updatedHistory });
+          if (!stateless) await saveHistory({ userId: String(userId), chatId: String(chatId), ...(threadId != null ? { threadId } : {}), messages: updatedHistory });
         } catch {
           // The answer remains useful if optional history storage is not available.
         }
