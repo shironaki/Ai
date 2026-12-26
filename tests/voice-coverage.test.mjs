@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { voiceCoverage, speechBatches, artCoverage } from "../scripts/voice-coverage.mjs";
 
-const acceptedArt = { poses: ["art-07632.json", "art-07633.json", "art-07634.json", "art-07636.json"].flatMap(name => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url))).poses) };
+const acceptedArt = { poses: ["art-07632.json", "art-07633.json", "art-07634.json", "art-07636.json", "art-07638.json"].flatMap(name => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url))).poses) };
 const addedDirection = (name, direction) => acceptedArt.poses.some(row => row.name === name && row.added.includes(direction));
 
 // Фиктивный корпус: граница между вариантами обращения и настоящей подстановкой.
@@ -59,8 +59,8 @@ test("0.76.13: шесть улыбок и четыре взгляда сущес
   assert.equal(art.total, 70);
   assert.equal(art.smile, 51);
   assert.equal(art.gaze, 51);
-  assert.equal(art.both, 44);
-  assert.equal(art.turns, 26);
+  assert.equal(art.both, 51);
+  assert.equal(art.turns, 29);
   for (const name of ["tired2", "home-tired2", "pajama-tired2", "hoodie-tea", "hoodie-read", "hoodie-work"]) assert.ok(!art.missingSmile.includes(name));
   for (const name of ["tea4", "home-tea4", "play", "home-play"]) assert.ok(!art.missingGaze.includes(name));
 });
@@ -79,9 +79,9 @@ test("0.76.14: все моргающие позы улыбаются; каждо
   const art = await artCoverage();
   assert.deepEqual(art.missingSmile, []);
   assert.equal(art.smile, art.blink);
-  assert.equal(art.missingDirections.length, 7);
-  assert.equal(new Set(art.missingDirections.map(item => `${item.name}/${item.direction}`)).size, 7);
-  assert.equal(art.missingTurns.length, 40);
+  assert.equal(art.missingDirections.length, 0);
+  assert.equal(new Set(art.missingDirections.map(item => `${item.name}/${item.direction}`)).size, 0);
+  assert.equal(art.missingTurns.length, 37);
   assert.ok(!art.missingTurns.some(name => name.endsWith("walk")));
   assert.ok(!art.missingDirections.some(item => item.name === "home-tea4" && item.direction === "lookl"));
   assert.ok(!art.missingDirections.some(item => item.name === "home-tea4" && item.direction === "lookr"));
@@ -120,7 +120,7 @@ test("0.76.19: четыре правых взгляда приняты, неве
   const art = await artCoverage();
   for (const name of ["home-jealous", "home-pout2", "home-jealous3", "home-tired2"]) {
     assert.ok(!art.missingDirections.some(item => item.name === name && item.direction === "lookr"), `${name}/lookr`);
-    if (["home-jealous", "home-tired2"].includes(name)) assert.ok(art.missingDirections.some(item => item.name === name && item.direction === "lookl"), `${name}/lookl`);
+    if (["home-jealous", "home-tired2"].includes(name)) assert.ok(!art.missingDirections.some(item => item.name === name && item.direction === "lookl"), `${name}/lookl`);
   }
   for (const direction of ["lookl", "lookr"]) assert.equal(art.missingDirections.some(item => item.name === "feed" && item.direction === direction), !addedDirection("feed", direction), `feed/${direction}`);
 });

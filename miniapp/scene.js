@@ -2036,8 +2036,10 @@ export const HER_TURNS = Object.freeze({
   // лентой, зевающая под гирляндой. Сторона та же — вправо. Сон — тоже поворот: она поднимает лицо, не просыпаясь.
   pout: ["poutc", "r"], pout2: ["pout2c", "r"], jealous: ["jealousc", "r"], jealous2: ["jealous2c", "r"],
   play2: ["play2c", "r"], tired2: ["tired2c", "r"], sleep: ["sleepc", "r"],
-  // 0.76.37: два прежних вечерних состояния, поворот влево; оси сверены по телу и ступням.
+  // Вечерние повороты влево (37–38); оси сверены.
   "home-tired2": ["home-tired2c", "l"], "home-jealous": ["home-jealousc", "l"],
+
+  "home-play": ["home-playc", "l"], "home-pout": ["home-poutc", "l"], "home-pout2": ["home-pout2c", "l"],
 });
 export const turnOf = (name) => (typeof name === "string" && Object.hasOwn(HER_TURNS, name) ? HER_TURNS[name][0] : null);
 const FRAME_NAMES = new Set([...Object.values(HER_FRAMES), ...Object.values(HER_TURNS)].map(([name]) => name));

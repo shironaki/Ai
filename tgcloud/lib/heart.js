@@ -142,10 +142,11 @@ export function rightsFrames(facts = null) {
  * С 0.21.0 сердце говорит о новой сборке само — первым же сообщением; с 0.22.0
  * — сразу после публикации, не дожидаясь, пока ей кто-нибудь напишет.
  */
-export const BUILD = "0.76.37";
+export const BUILD = "0.76.38";
 
 /** Что изменилось в этой сборке — словами для владельца, не списком коммитов. */
 export const RELEASE_NOTES = Object.freeze([
+  "0.76.38 — служебные вести сохраняю до отправки, а не помечаю заранее сказанными. Одновременные обработчики не затирают новые сообщения; после обрыва весть повторяется по истечении аренды. Неизвестный ответ отправки не считаю подтверждением, переполнение не удаляет несказанное. Возможен дубль при потере подтверждения. Утренняя сводка не закрывает день до сохранения текста. Все семь недостающих левых взглядов закончены, добавлены три поворота прежних поз; новое знание — молния и гром",
   "0.76.37 — отложенный вопрос больше не удаляю до отправки ответа: он остаётся в памяти под двухминутной арендой и переживает обрыв изолята. Отказ записи не называю переполнением, неизвестное состояние очереди — пустотой. После потери подтверждения возможен повтор; удаление данных отменяет и взятый вопрос. ВК больше не скрывает отказ отправки от сердца. Добавила знание о скороварке и два поворота головы прежним вечерним позам",
   "0.76.36 — объявление новой сборки переживает сбой подготовки, отправки и смену изолята: текст и состояние храню вместе с номером сборки, повторяю сохранённую весть обычным будильником. Одновременную отправку ограничивает двухминутная аренда; если подтверждение после отправки потерялось, возможен повтор. В статусе отличаю ожидание от ответа Telegram. Добавила знание о форме мыльного пузыря и три левых взгляда существующим позам",
   "0.76.35 — статус хозяину в личке отвечает без фонового пробуждения и внешних проб. Проверка сети — отдельно через /aidiag и «проверь мозги»; объявление обновления её не ждёт. На «какая реплика ушла из списка?» показываю сохранённые строки сверки без модели, а если старый текст не сохранился — не выдумываю. Телефон не считает пробуждение успешным при ошибке инструмента. Новое знание — что означает сетевой тайм-аут",
@@ -6777,18 +6778,19 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
   /** Одна строка для /status: что сломалось и сколько ждёт отправки. */
   async function incidentLine() {
     const born = await bornAt();
-    const all = await notices.list({ limit: 6 });
+    const all = await notices.list({ limit: 6 }).catch(() => null);
+    if (all == null) return "Сбои: состояние недоступно; отсутствие сбоев не подтверждаю.";
     // Записи старше публикации этой сборки — о прошлом коде: в строку не идут, но и молча не пропадают.
     const recent = all.filter(item => (Number(item.lastAt) || 0) >= born);
     const old = all.length - recent.length;
-    const pending = await notices.pending();
+    const pending = await notices.pending().catch(() => null);
     // Что именно и когда: одно имя компонента («handler») владельцу ничего не говорило.
     const cut = (text) => (text.length > 180 ? `${text.slice(0, 179).trimEnd()}…` : text);
     const part = (item) => `${item.title}${item.detail ? ` — ${cut(String(item.detail))}` : ""} (${whenWord(item.lastAt).replace(/^в /u, "")}${Number(item.count) > 1 ? `, ${item.count} ${plural(Number(item.count), "раз", "раза", "раз")}` : ""})`;
     // «К сведению» — не сбой: дневной лимит основной модели вышел, а отвечает запасная.
     const faults = recent.filter(item => item.severity !== "info").slice(0, 3).map(part);
     const notes = recent.filter(item => item.severity === "info").slice(0, 2).map(part);
-    return `Сбои: ${faults.length ? faults.join("; ") : "нет"}${notes.length ? ` · к сведению: ${notes.join("; ")}` : ""}${pending ? ` · ждут отправки: ${pending}` : ""}${old ? ` · до обновления было: ${old} (к этой сборке не относится)` : ""}`;
+    return `Сбои: ${faults.length ? faults.join("; ") : "нет"}${notes.length ? ` · к сведению: ${notes.join("; ")}` : ""}${pending == null ? " · очередь вестей недоступна" : pending ? ` · ждут отправки: ${pending}` : ""}${old ? ` · до обновления было: ${old} (к этой сборке не относится)` : ""}`;
   }
 
   /** Вложение без единого слова в личке: стикер — реакция, остальное — честная фраза. */
@@ -8336,9 +8338,8 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
   async function morningDigest(ctx) {
     if (localHour(now(), TZ) < (Number.isFinite(Number(config.DIGEST_HOUR)) ? Number(config.DIGEST_HOUR) : 9)) return;
     const today = dayOf(now());
-    const last = await store.get("heart:digest");
-    if (last?.day === today) return;
-    await store.set("heart:digest", { day: today, at: now() });
+    const seen = await store.getChecked("heart:digest");
+    if (!seen.ok || seen.value?.day === today) return;
     const yesterday = dayOf(now() - DAY);
     const [counters, study, noticed, unknown, waiting] = await Promise.all([
       pulse.day(yesterday), lessons.stats(), notices.list({ limit: 8 }),
@@ -8369,7 +8370,9 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
       // Одно имя («brains») ничего не говорило: рядом — что случилось, коротко.
       problems.length ? `Сбои: ${problems.map(item => `${item.title}${item.detail ? ` — ${String(item.detail).length > 90 ? `${String(item.detail).slice(0, 89).trimEnd()}…` : String(item.detail)}` : ""}`).join("; ")}. Подробно — «сбои».` : "Сбои: нет",
     ].filter(Boolean);
-    await notices.tell({ key: `digest:${today}`, text: lines.join("\n") });
+    const kept = await notices.tell({ key: `digest:${today}`, text: lines.join("\n") });
+    if (kept.ok || kept.queued) await store.update("heart:digest", current =>
+      !current?.day || current.day <= today ? { day: today, at: now() } : null, { strict: true });
   }
 
   /**
@@ -9390,7 +9393,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
   /** What is connected, in one object: used by the status screen and by tests. */
   async function status({ chatId = null, actorId = null } = {}) {
     const tools = chatId == null ? [] : (await abilities.catalogue({ actor: actorId, chat: chatId })).tools;
-    const recent = await notices.list({ limit: 5 });
+    const recent = await notices.list({ limit: 5 }).catch(() => null);
     return {
       build: BUILD,
       intents: INTENTS.length,
@@ -9400,7 +9403,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
       sister: describeSister({ open: abilities.open(), tools, username: SISTER_USERNAME, sister: SISTER }),
       bridge: abilities.open() ? await abilities.health().catch(() => null) : null,
       events: { kinds: events.KINDS, cooldownMin: Math.round(events.cooldownMs / 60_000), maxPerDay: events.maxPerDay },
-      incidents: { recent, pending: await notices.pending(), ownerKnown: notices.ownerKnown },
+      incidents: { recent, pending: await notices.pending().catch(() => null), ownerKnown: notices.ownerKnown },
       lessons: await lessons.stats().catch(() => null),
       queue: await queue.size().catch(() => null),
       today: await pulse.day().catch(() => ({})),

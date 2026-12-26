@@ -1,0 +1,180 @@
+{
+  "base": "0.76.37",
+  "poses": [
+    {
+      "name": "read2",
+      "original": {
+        "w": "2b9449f314bf93145f8122906d8dc56c4ca1f116e6db7ad2768d6f9ade29b31e",
+        "h": "26d228663f13a88592a12d16cf9587caab0388b262d6d9f126ed62f9333aca94",
+        "cx": "d2cbad71ff333de67d07ec676e352ab7f38248eb69c942950157220607c55e84",
+        "blink": "d01fdd46228b5c8a406a26ec47d371b78f6a039488f0580cc62dc9e01bf6852d",
+        "smile": "6d708c257e335777c34b0dfd46cd90220a4f48b3af011cd26a6ecb7db230f1eb",
+        "lookr": "e77a3c7ccaecc0efa47d7a96f32407b4104b882ccc4599294e29966576f1af55",
+        "src": "51b9a433675756a5c39a89897a2e969aa74a140c9076bd74385c054ab8250a4e"
+      },
+      "added": [
+        "lookl"
+      ],
+      "patches": {
+        "lookl": "2449cae7b72bb264e5f58d54ecd24e7d6a45ac0099f239e36df1ed942f4479bf"
+      }
+    },
+    {
+      "name": "home-read2",
+      "original": {
+        "w": "1a42d5267aba37d7057cadd672fefef04771be2476eeee231d6f56a8e1f57733",
+        "h": "26d228663f13a88592a12d16cf9587caab0388b262d6d9f126ed62f9333aca94",
+        "cx": "d2cbad71ff333de67d07ec676e352ab7f38248eb69c942950157220607c55e84",
+        "blink": "532e11002105c7b86d2e959c42be5c2dadc995eec72d10cfd0814a5ee47852d6",
+        "smile": "0bbc802056d67f21343abda29fb477124ff4928ea80110e0a7c94e84f2458b61",
+        "lookr": "f82f956edb446c8d86194d698083e58e86836ee7fc3c05ba591096724e0b8068",
+        "src": "3c8eba78d32281dd4f5cde6aa3ed0498f6b0b7b4dad5159fd20d7d345f55708e"
+      },
+      "added": [
+        "lookl"
+      ],
+      "patches": {
+        "lookl": "158b4bde40823dbc5e640c64612b761ee6be114b98d4f02a3136570c5da8e8ec"
+      }
+    },
+    {
+      "name": "tired2",
+      "original": {
+        "w": "9644294ac4ffb3091eef01219b3fe4fe467f05890cc56af961dce68fddbb7704",
+        "h": "bdc5d8a48c23897906b09a9a3680bd2e9c8b3121edbda36f949800f0959c8d55",
+        "cx": "f27e1dced63b439ac80cd6057fca147de00f25789ae497a691252fea1001b4d5",
+        "blink": "3ec441462b7f8b04feaa308f7926963fca75b33a625715619ac681aaefdc570f",
+        "smile": "ccb772f47f90671e07bb0fb9eab8d46bc0071aeb166ddac93444adfbd7008db0",
+        "lookr": "e61e8c397945394cb292e998bc6af9ba602292bb1abb980de46c347c98fc41e7",
+        "src": "4e6c133251e2df21a0d6cb5825fc98a24c848c101ca3fe8343d2c671a82014d9"
+      },
+      "added": [
+        "lookl"
+      ],
+      "patches": {
+        "lookl": "03a2c1e6780f4856504e79a7dd2b1187f5870added090d508ba5c00f5f4f3b74"
+      }
+    },
+    {
+      "name": "home-tired2",
+      "original": {
+        "w": "023849c38925e2af028a2eb4e1dc41afd7dc7a238195c1c2ae00438d1dae00e1",
+        "h": "bdc5d8a48c23897906b09a9a3680bd2e9c8b3121edbda36f949800f0959c8d55",
+        "cx": "f27e1dced63b439ac80cd6057fca147de00f25789ae497a691252fea1001b4d5",
+        "blink": "a189017c2a851136c1487fdae31846ee849fff2df308d2b58e084ab376dc3bbe",
+        "smile": "e6d10fb105d1503fb5cda9b085f958de5617199cb9cfebf778f48fe0cabd9b23",
+        "lookr": "c0c5338697c08b1ac053aaa58bf14182270dea05f96e84c142be8ff34fe27287",
+        "src": "f68ee061c990677469e1e89ab886179024b9477cb461332d59690fe1e12c6820"
+      },
+      "added": [
+        "lookl"
+      ],
+      "patches": {
+        "lookl": "89690f8561a75c6375f98683fa5bac266307e6ab731c7d9631dbbe1acb697daa"
+      }
+    },
+    {
+      "name": "pajama-tired2",
+      "original": {
+        "w": "9644294ac4ffb3091eef01219b3fe4fe467f05890cc56af961dce68fddbb7704",
+        "h": "bdc5d8a48c23897906b09a9a3680bd2e9c8b3121edbda36f949800f0959c8d55",
+        "cx": "850c47df7dd548aa33c7933d7564759d9be67874d9909825d90b4b3794bed12e",
+        "blink": "5e9187fb7c6d5d0bab3baaf2584ed419836f244f2ff291130349affbd8b9181f",
+        "smile": "503419c9cbb680991e482d69a875bc847b8838dc8fd8ebb49b2f265a2d619f43",
+        "lookr": "ed1e76057a408681b8f6b463f6333e7f2892975a40a93ce2d0ffc855443bbcb7",
+        "src": "da71cd76965c00f1e32de5b83efedae9ff5e1b8d7e2c0f4f3807300c8ebfdf28"
+      },
+      "added": [
+        "lookl"
+      ],
+      "patches": {
+        "lookl": "e35880f066ca747980bcd06044f9b59380cb0a3c0b2da587f4383ab12c620156"
+      }
+    },
+    {
+      "name": "jealous",
+      "original": {
+        "w": "da70dfa4d9f95ac979f921e8e623358236313f334afcd06cddf8a5621cf6a1e9",
+        "h": "bdc5d8a48c23897906b09a9a3680bd2e9c8b3121edbda36f949800f0959c8d55",
+        "cx": "152256816eb5d98744f9f53cffb59a2fbc270a7c15d8976bcab1285d61fe4f9b",
+        "blink": "5051e29de3fb8861b18088a2319be7c8900633c0ef0e153a8e3f1b3704b8246e",
+        "smile": "9fce3a7cb6929b61579748aaa0d523355ac60f34ea6daaa40d52fc3f3fc45c5b",
+        "lookr": "0051a64db12769391890f1e83debdd928ca811836a6cc484b13aafef858b1368",
+        "src": "cba5e2f0d51eebc04d140d151eba9c63b6295b491bdf560fda96f158472252bf"
+      },
+      "added": [
+        "lookl"
+      ],
+      "patches": {
+        "lookl": "3bc81360e0dbc2fe7ea955a8ce4c4a380d4ab4c56ee2d42f068086fae383a1a2"
+      }
+    },
+    {
+      "name": "home-jealous",
+      "original": {
+        "w": "023849c38925e2af028a2eb4e1dc41afd7dc7a238195c1c2ae00438d1dae00e1",
+        "h": "bdc5d8a48c23897906b09a9a3680bd2e9c8b3121edbda36f949800f0959c8d55",
+        "cx": "b02be3479e533da879b276dc25abf377130106cc259871045db59e0904fc5b37",
+        "blink": "00098d048d5c6faabc1759e3ce8d9ad4991e6a8993db79bce5a23c7af6baf25b",
+        "smile": "26df9fc4c347e5bc7c44abd8d9983f6d29663e7591d953d931cf22f5693c9c8e",
+        "lookr": "2ca3180ebd68e69a77a00d684eaecebb74bfe3a2e483c0f6335f609879c5f8ad",
+        "src": "5ec74a41c82c2e665a573ab6ad7a95440bc6bfa22d47f24df3f9c5f41e18549f"
+      },
+      "added": [
+        "lookl"
+      ],
+      "patches": {
+        "lookl": "1cf072543dd1014b01a2d2166e319523c5ca8f3b48f26386178d48a659f15bcf"
+      }
+    }
+  ],
+  "turns": [
+    {
+      "pose": "home-play",
+      "frame": "home-playc",
+      "axis": 0.62,
+      "difference": 1.71,
+      "hash": "becb94ff801faa0c043258728b1177533ffb8e765ae2409b1f6dd1bd9e48bbc7",
+      "original": {
+        "w": "3538a1ef2e113da64249eea7bd068b585ec7ce5df73b2d1e319d8c9bf47eb314",
+        "h": "bdc5d8a48c23897906b09a9a3680bd2e9c8b3121edbda36f949800f0959c8d55",
+        "cx": "aa0a2fdde2298920ebaddb062afd420b320c4ca6f3b6e5ee125001c9b7ac7d63",
+        "blink": "e1f041502837238427b48c0e002918fdd8ad598106d3916a4a4afda4565411e3",
+        "smile": "660cba1d39e30bb4ff483020c160e80776936eada1095258ba39c044a8c60cb3",
+        "lookr": "8b70ee058f2d729970c4474310cd63509ddd95f40d2eaa3559ba84322c0e002d",
+        "lookl": "5e09f7b557bcef4e93d7735a6bceb1cfbb6723765503a72855e2fd499c606bd0",
+        "src": "79135b758c6d438432baff40a782524ca5863dbe7f48ffadc185f1d988bc88c5"
+      }
+    },
+    {
+      "pose": "home-pout",
+      "frame": "home-poutc",
+      "axis": 0.508,
+      "difference": 3.22,
+      "hash": "a217204784b91aed54805fe3518a6b1d04ff54d0a92d3b6280c36f96cd7a3191",
+      "original": {
+        "w": "3a1dfb05d7257530e6349233688c3e121945c5de50f1273a7620537755d61e45",
+        "h": "bdc5d8a48c23897906b09a9a3680bd2e9c8b3121edbda36f949800f0959c8d55",
+        "cx": "850c47df7dd548aa33c7933d7564759d9be67874d9909825d90b4b3794bed12e",
+        "src": "75b8b133d67a72b3507c99f83c89ea1004e18ee88ebeee36b54dcd385e1ac96e"
+      }
+    },
+    {
+      "pose": "home-pout2",
+      "frame": "home-pout2c",
+      "axis": 0.527,
+      "difference": 2.82,
+      "hash": "97fa400cb131405f76149c8842f41d5f45669379e4778e30cdc0b110ee6c7f87",
+      "original": {
+        "w": "3a1dfb05d7257530e6349233688c3e121945c5de50f1273a7620537755d61e45",
+        "h": "bdc5d8a48c23897906b09a9a3680bd2e9c8b3121edbda36f949800f0959c8d55",
+        "cx": "f99338efbfab312d74fde22f7b693754b54942f06c1e0239d311a3e9be3d41e1",
+        "blink": "ef27d9ed134a42b0f57a9e7407cc09880c675ba6f38a9b5abf96e8ec509d605d",
+        "smile": "e61e4f935b9a6cfdaa240f82b00056b1c80cdffb08e851d3067715b7bab3fa32",
+        "lookr": "06a37d3e67f59160942ea5b3f3d2f8d6a7ae957f22717c004d3a99ec5433558d",
+        "lookl": "e9957896fef49171920583e912e417a11584610b1779d3ab64ad367fcdcb6244",
+        "src": "b72ceb8b9170e49c142101baaedfb9a3c2fa00899713ec7887e00396a998b299"
+      }
+    }
+  ]
+}

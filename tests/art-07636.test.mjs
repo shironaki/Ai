@@ -13,7 +13,7 @@ for (const pose of manifest.poses) test(`185/36: левый взгляд ${pose.
   assert.notEqual(s.lookl.src, s.lookr.src);
   assert.match(drawSprite(pose.name, s), new RegExp(`id="r-her-${pose.name}-lookl"`, "u"));
 });
-test("185/36: обе стороны у44поз, осталось7направлений и40поворотов", async () => {
+test("185/36→38: обе стороны у51позы, осталось37поворотов", async () => {
   const a = await artCoverage();
-  assert.equal(a.both, 44); assert.equal(a.gaze, 51); assert.equal(a.missingDirections.length, 7); assert.equal(a.missingTurns.length, 40);
+  assert.equal(a.both, 51); assert.equal(a.gaze, 51); assert.equal(a.missingDirections.length, 0); assert.equal(a.missingTurns.length, 37);
 });

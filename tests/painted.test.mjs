@@ -196,6 +196,7 @@ test("поворот головы: третий кадр позы лежит р�
     pout: ["poutc", "r"], pout2: ["pout2c", "r"], jealous: ["jealousc", "r"], jealous2: ["jealous2c", "r"],
     play2: ["play2c", "r"], tired2: ["tired2c", "r"], sleep: ["sleepc", "r"],
     "home-tired2": ["home-tired2c", "l"], "home-jealous": ["home-jealousc", "l"],
+    "home-play": ["home-playc", "l"], "home-pout": ["home-poutc", "l"], "home-pout2": ["home-pout2c", "l"],
   });
   // Каким рисунком страница приходит к этой позе: состояние и место.
   // 0.66.0: с кружкой у окна она сидит на подоконнике (`tea4`); стоящая с кружкой (`tea`) — у карты звёздного неба.

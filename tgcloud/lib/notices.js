@@ -15,7 +15,7 @@
  *     следующим обновлением. Поэтому «разное время входа» больше не значит
  *     «не увидел».
  *
- * Сердце не зависит от этого модуля: без базы отчёт живёт в памяти изолята,
+ * При отказе базы — только аварийное оповещение без обещания сохранности;
  * без владельца — копится в очереди, с закрытым мостом — работает как обычно.
  */
 
@@ -30,7 +30,7 @@ export const MAX_PER_DAY = 6;
 export const REPEAT_AFTER_MS = 24 * 3600_000;
 /** Слишком частые вызовы flush (одно обновление = один проход). */
 export const FLUSH_INTERVAL_MS = 60_000;
-/** Больше этого очередь не растёт: старое вытесняется, чтобы не копить мусор. */
+/** Больше этого очередь не растёт: отказ новому, без вытеснения несказанного. */
 export const OUTBOX_LIMIT = 12;
 /** Сколько разных поломок помнить для /aidiag. */
 export const KEEP = 24;
@@ -114,247 +114,183 @@ export function plural(count, one = "раз", few = "раза", many = "раз")
 const clone = (value) => JSON.parse(JSON.stringify(value));
 
 export function createNotices({ store = null, send = null, ownerId = null, now = () => Date.now(), maxPerDay = MAX_PER_DAY, repeatAfterMs = REPEAT_AFTER_MS, hints = {} } = {}) {
-  const persistent = Boolean(store && typeof store.get === "function" && typeof store.set === "function");
   const owner = ownerId == null || String(ownerId).trim() === "" || String(ownerId) === "0" ? null : String(ownerId);
-  // База может не ответить в момент поломки. Тогда хотя бы этот изолят
-  // расскажет о случившемся, вместо того чтобы промолчать вдвойне.
-  const memory = new Map();
-
+  const memory = new Map(), emergency = new Map();
+  const object = value => value && typeof value === "object" && !Array.isArray(value);
+  const finite = n => Number.isFinite(n) && n >= 0;
+  const integer = n => Number.isSafeInteger(n) && n >= 0;
+  const lease = item => item.leaseUntil ?? 0;
+  const attempt = item => item.attempt ?? 0;
+  const storageFailure = () => ({ ok: false, queued: false, code: "storage_unavailable" });
+  const same = (a, b) => a.id === b.id && attempt(a) === attempt(b) && lease(a) === lease(b);
+  function box(value) {
+    if (value == null) return { version: 1, items: [] };
+    if (!object(value) || value.version !== 1 || !Array.isArray(value.items)
+      || new Set(value.items.map(item => item?.id)).size !== value.items.length
+      || value.items.some(item => !object(item) || typeof item.id !== "string" || !item.id || typeof item.text !== "string" || !item.text.trim() || item.text.length > 3800
+        || (item.key != null && typeof item.key !== "string") || (item.fingerprint != null && typeof item.fingerprint !== "string")
+        || (item.tries != null && !integer(item.tries)) || !finite(item.at) || !finite(lease(item)) || !integer(attempt(item)) || attempt(item) >= Number.MAX_SAFE_INTEGER)
+      || ["keys", "reports"].some(key => value[key] != null && (!object(value[key]) || Object.values(value[key]).some(at => !finite(at))))
+      || (value.seq != null && !integer(value.seq)) || (value.used != null && !integer(value.used))
+      || (value.lastFlush != null && !finite(value.lastFlush))) throw Error("notices unavailable");
+    return value;
+  }
+  function registry(value) {
+    if (value == null) return { version: 1, items: {} };
+    if (!object(value) || value.version !== 1 || !object(value.items) || Object.values(value.items).some(item => !object(item) || !finite(item.lastAt) || !integer(item.count))) throw Error("notices unavailable");
+    return value;
+  }
   async function read(key) {
-    if (persistent) {
-      try {
-        const value = await store.get(key);
-        if (value != null) return value;
-      } catch { /* падаем в память ниже */ }
-    }
-    return memory.has(key) ? clone(memory.get(key)) : null;
+    if (!store) return memory.has(key) ? clone(memory.get(key)) : null;
+    const seen = await store.getChecked(key);
+    if (!seen.ok) throw Error("notices unavailable");
+    return seen.value;
   }
-
-  async function write(key, before, next) {
-    memory.set(key, clone(next));
-    if (!persistent) return true;
+  async function update(key, validate, change) {
     try {
-      if (before == null) {
-        if (typeof store.setIfAbsent === "function" && await store.setIfAbsent(key, next)) return true;
-      } else if (typeof store.compareSet === "function" && await store.compareSet(key, before, next)) {
-        return true;
+      if (store) return await store.update(key, value => change(validate(value)), { strict: true, tries: 16 });
+      const next = change(validate(memory.has(key) ? clone(memory.get(key)) : null));
+      if (next == null) return false;
+      memory.set(key, clone(next)); return true;
+    } catch { return false; }
+  }
+  const recent = (items, limit) => Object.fromEntries(Object.entries(items).sort((a, b) => Number(a[1]) - Number(b[1])).slice(-limit));
+  const dayOf = at => new Date(at).toISOString().slice(0, 10);
+
+  /** Текст, квота и подавление повторов принимаются одной условной записью. */
+  async function enqueue({ key = "", text, fingerprint = "tell", incident = false, legacyAt = 0 }) {
+    let result;
+    let oldKeys = {}, used = 0;
+    try {
+      if (key) {
+        const old = await read(TOLD_KEY);
+        if (old != null && (!object(old) || !object(old.keys))) throw Error("legacy notices unavailable");
+        oldKeys = old?.keys ?? {};
       }
-      return Boolean(await store.set(key, next));
-    } catch {
-      return false;
-    }
-  }
-
-  /**
-   * Прочитать, изменить, записать. Пачка обновлений может прийти одновременно,
-   * поэтому запись сравнивается с прочитанным; после трёх неудач выигрывает
-   * «просто записать»: потерянный счётчик повторов дешевле потерянной поломки.
-   */
-  async function update(key, shape, change) {
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const raw = await read(key);
-      const before = raw && typeof raw === "object" ? raw : null;
-      const next = change(clone(before ?? shape));
-      if (next == null) return before;
-      if (await write(key, before, next)) return next;
-    }
-    const raw = await read(key);
-    const next = change(clone(raw && typeof raw === "object" ? raw : shape));
-    if (next != null) await write(key, null, next);
-    return next;
-  }
-
-  const dayOf = (at) => new Date(at).toISOString().slice(0, 10);
-  const hintFor = (component, given) => given || hints[component] || DEFAULT_HINTS[component] || "";
-
-  /**
-   * Записать поломку. Возвращает, что произошло на самом деле: это повтор,
-   * это уже седьмое сообщение за сутки, или оно ушло владельцу.
-   */
-  async function report({ component = "bot", code = "error", title = "", detail = "", severity = "fault", hint = "" } = {}) {
-    const fingerprint = fingerprintOf(component, code);
-    const at = now();
-    // 240 знаков: причина, две модели и срок в 160 не помещались — обрезался как раз срок.
-    const clean = redactDetail(detail, 240);
-    const label = redactDetail(title || component, 48);
-
-    let entry = null;
-    await update(NOTICES_KEY, { version: 1, items: {} }, registry => {
-      const items = registry.items && typeof registry.items === "object" ? registry.items : {};
-      const previous = items[fingerprint] ?? null;
-      entry = {
-        fingerprint,
-        component: slug(component),
-        title: label,
-        code: slug(code),
-        detail: clean,
-        severity: severityOf(severity),
-        firstAt: previous?.firstAt ?? at,
-        lastAt: at,
-        count: Number(previous?.count ?? 0) + 1,
-        reportedAt: Number(previous?.reportedAt ?? 0),
-        suppressed: Number(previous?.suppressed ?? 0),
-      };
-      items[fingerprint] = entry;
-      const ordered = Object.entries(items).sort((a, b) => Number(b[1]?.lastAt ?? 0) - Number(a[1]?.lastAt ?? 0));
-      registry.items = Object.fromEntries(ordered.slice(0, KEEP));
-      return registry;
+      if (incident) {
+        const old = await read(`notices:day:${dayOf(now())}`);
+        if (old != null && !integer(old)) throw Error("legacy quota unavailable");
+        used = old ?? 0;
+      }
+    } catch { return storageFailure(); }
+    const written = await update(OUTBOX_KEY, box, current => {
+      result = null;
+      const pending = current.items.find(item => key ? item.key === key || item.id === `tell:${key}` : incident && item.fingerprint === fingerprint);
+      const last = Math.max(Number(current.reports?.[fingerprint]) || 0, legacyAt);
+      if (pending) { result = { ok: true, queued: true, duplicate: true, id: pending.id }; return null; }
+      if ((key && (Object.hasOwn(oldKeys, key) || Object.hasOwn(current.keys ?? {}, key))) || (incident && last > 0 && now() - last < repeatAfterMs)) {
+        result = { ok: true, queued: false, duplicate: true }; return null;
+      }
+      const count = current.day === dayOf(now()) ? current.used ?? used : used;
+      if (incident && count >= maxPerDay) { result = { ok: true, queued: false, code: "daily_cap" }; return null; }
+      if (current.items.length >= OUTBOX_LIMIT) { result = { ok: false, queued: false, code: "outbox_full" }; return null; }
+      const seq = (current.seq ?? 0) + 1;
+      if (!integer(seq)) return null;
+      const id = key ? `tell:${key}` : `notice:${now()}:${seq}`;
+      result = { ok: true, queued: true, id };
+      return { ...current, seq, items: [...current.items, { id, ...(key ? { key } : {}), fingerprint, text, at: now(), tries: 0, attempt: 0, leaseUntil: 0 }],
+        ...(incident ? { day: dayOf(now()), used: count + 1, reports: recent({ ...current.reports, [fingerprint]: now() }, KEEP) } : {}) };
     });
-    if (!entry) return { ok: false, code: "not_recorded", fingerprint, sent: 0 };
+    return written || result?.duplicate || !result?.id ? result ?? storageFailure() : storageFailure();
+  }
 
-    // Первая поломка — сразу. Та же самая — раз в сутки, и только числом.
-    if (at - entry.reportedAt < repeatAfterMs) {
-      return { ok: true, duplicate: true, queued: false, sent: 0, fingerprint, count: entry.count };
-    }
-
-    const counterKey = `notices:day:${dayOf(at)}`;
-    const usedToday = Number(await read(counterKey)) || 0;
-    if (usedToday >= maxPerDay) {
-      await update(NOTICES_KEY, { version: 1, items: {} }, registry => {
-        const item = registry.items?.[fingerprint];
-        if (item) item.suppressed = Number(item.suppressed ?? 0) + 1;
-        return registry;
+  /** Аренда защищает от одновременной отправки, но сеть и БД не транзакция. */
+  async function flush({ force = false, limit = 4, onlyId = null } = {}) {
+    let initial;
+    try {
+      initial = box(await read(OUTBOX_KEY));
+      if (!initial.items.length) return { ok: true, sent: 0, failed: 0, pending: 0 };
+      const last = initial.lastFlush ?? await read(FLUSH_KEY) ?? 0;
+      if (!force && now() - Number(last) < FLUSH_INTERVAL_MS) return { ok: true, skipped: "interval", sent: 0, pending: initial.items.length };
+    } catch { return { ok: false, code: "storage_unavailable", sent: 0, pending: null }; }
+    if (!owner || typeof send !== "function") return { ok: false, code: owner ? "send_unavailable" : "owner_unknown", sent: 0, pending: initial.items.length };
+    const visited = new Set(); let sent = 0, failed = 0, messageId = null, code;
+    for (let round = 0; round < Math.max(0, Math.min(OUTBOX_LIMIT, Number(limit) || 0)); round++) {
+      let claimed = null;
+      const taken = await update(OUTBOX_KEY, box, current => {
+        claimed = null;
+        const item = current.items.find(entry => !visited.has(entry.id) && (!onlyId || entry.id === onlyId) && lease(entry) <= now());
+        if (!item) return null;
+        claimed = { ...item, leaseUntil: now() + 120_000, attempt: attempt(item) + 1 };
+        return { ...current, lastFlush: now(), items: current.items.map(entry => entry === item ? claimed : entry) };
       });
-      return { ok: true, duplicate: false, queued: false, sent: 0, code: "daily_cap", fingerprint, count: entry.count };
-    }
-
-    const text = incidentText({ title: label, detail: clean, count: entry.count, hint: hintFor(component, hint), fingerprint, severity: entry.severity });
-    const queued = await update(OUTBOX_KEY, { version: 1, items: [] }, box => {
-      const items = Array.isArray(box.items) ? box.items : [];
-      items.push({ id: `${fingerprint}@${at}`, fingerprint, text, at, tries: 0 });
-      while (items.length > OUTBOX_LIMIT) items.shift();
-      box.items = items;
-      return box;
-    });
-
-    await update(NOTICES_KEY, { version: 1, items: {} }, registry => {
-      const item = registry.items?.[fingerprint];
-      if (item) item.reportedAt = at;
-      return registry;
-    });
-    await write(counterKey, usedToday, usedToday + 1);
-
-    // Ждать отправку прямо здесь: изолят может быть остановлен сразу после
-    // ответа, и «отправим потом» означало бы «не отправим никогда».
-    const delivered = await flush({ force: true, limit: 1 });
-    return { ok: true, duplicate: false, queued: Boolean(queued), sent: delivered.sent ?? 0, fingerprint, count: entry.count, text };
-  }
-
-  /** Дослать то, что не дошло. Пустая очередь стоит одного чтения ключа. */
-  async function flush({ force = false, limit = 4 } = {}) {
-    const box = await read(OUTBOX_KEY);
-    const items = Array.isArray(box?.items) ? [...box.items] : [];
-    // Чистая очередь — самый частый случай, и он не должен стоить записи.
-    if (!items.length) return { ok: true, sent: 0, failed: 0, pending: 0 };
-    // Долбящий Telegram бот — не заботливый бот: между попытками минута.
-    const last = Number(await read(FLUSH_KEY)) || 0;
-    if (!force && now() - last < FLUSH_INTERVAL_MS) return { ok: true, skipped: "interval", sent: 0, pending: items.length };
-    await write(FLUSH_KEY, last || null, now());
-    if (!owner) return { ok: false, code: "owner_unknown", sent: 0, failed: 0, pending: items.length };
-    if (typeof send !== "function") return { ok: false, code: "send_unavailable", sent: 0, failed: 0, pending: items.length };
-
-    const keep = [];
-    let sent = 0;
-    let failed = 0;
-    for (let index = 0; index < items.length; index++) {
-      const item = items[index];
-      if (sent >= limit) { keep.push(item); continue; }
-      if (failed >= 2) { keep.push(item); continue; }
-      try {
-        await send(owner, item.text);
-        sent++;
-      } catch {
-        // Не долбим Telegram пачкой: один отказ — пауза до следующего обновления.
+      if (!taken) { if (claimed) code = "storage_unavailable"; break; }
+      visited.add(claimed.id);
+      let result;
+      try { result = await send(owner, claimed.text); }
+      catch {
         failed++;
-        keep.push({ ...item, tries: Number(item.tries ?? 0) + 1 });
+        await update(OUTBOX_KEY, box, current => ({ ...current, items: current.items.map(item => same(item, claimed) ? { ...item, leaseUntil: 0, tries: (Number(item.tries) || 0) + 1 } : item) }));
+        if (failed >= 2) break;
+        continue;
       }
+      if (store && (!Number.isSafeInteger(result?.message_id) || result.message_id <= 0)) { failed++; code = "send_unconfirmed"; break; }
+      sent++; messageId = result?.message_id ?? null;
+      const settled = await update(OUTBOX_KEY, box, current => {
+        const item = current.items.find(entry => same(entry, claimed));
+        if (!item) return null;
+        const key = item.key || (item.id.startsWith("tell:") ? item.id.slice(5) : "");
+        return { ...current, items: current.items.filter(entry => entry !== item),
+          ...(key ? { keys: recent({ ...current.keys, [key]: now() }, 80) } : {}) };
+      });
+      if (!settled) { code = "confirmation_lost"; break; }
     }
-    await update(OUTBOX_KEY, { version: 1, items }, () => ({ version: 1, items: keep }));
-    return { ok: failed === 0, sent, failed, pending: keep.length };
+    return { ok: !failed && !code, ...(code ? { code } : {}), sent, failed, messageId, pending: await pending().catch(() => null) };
   }
 
-  /**
-   * Весть, а не поломка: «я обновилась», сводка дня, вопрос об уроке.
-   *
-   * Поломки считаются и ограничиваются шестью в сутки; вести идут отдельно и
-   * не съедают этот счёт. Ключ делает весть одноразовой: два изолята, которые
-   * одновременно заметили новую сборку, скажут о ней один раз. Не дошло —
-   * текст ждёт в той же очереди, что и отчёты о поломках.
-   */
+  /** Сохранить до отправки; старые TOLD читаются, новые квитанции — с outbox. */
   async function tell({ key = "", text = "" } = {}) {
     const clean = String(text ?? "").trim().slice(0, 3800);
     if (!clean) return { ok: false, code: "empty", sent: 0 };
-    if (key) {
-      let fresh = false;
-      await update(TOLD_KEY, { version: 1, keys: {} }, told => {
-        fresh = false;
-        const keys = told.keys && typeof told.keys === "object" ? told.keys : {};
-        if (keys[key]) return null;
-        fresh = true;
-        keys[key] = now();
-        told.keys = Object.fromEntries(Object.entries(keys).sort((a, b) => Number(b[1]) - Number(a[1])).slice(0, 80));
-        return told;
-      });
-      if (!fresh) return { ok: true, duplicate: true, sent: 0 };
-    }
-    const later = async () => {
-      await update(OUTBOX_KEY, { version: 1, items: [] }, box => {
-        const items = Array.isArray(box.items) ? box.items : [];
-        items.push({ id: `tell:${key || now()}`, fingerprint: "tell", text: clean, at: now(), tries: 0 });
-        while (items.length > OUTBOX_LIMIT) items.shift();
-        box.items = items;
-        return box;
-      });
-    };
-    if (!owner || typeof send !== "function") { await later(); return { ok: false, code: owner ? "send_unavailable" : "owner_unknown", queued: true, sent: 0 }; }
-    try {
-      const result = await send(owner, clean);
-      return { ok: true, sent: 1, messageId: result?.message_id ?? null };
-    } catch {
-      await later();
-      return { ok: false, code: "send_failed", queued: true, sent: 0 };
-    }
+    const kept = await enqueue({ key: String(key ?? ""), text: clean });
+    if (!kept.ok || !kept.queued) return { ...kept, sent: 0 };
+    const delivered = await flush({ force: true, limit: 1, onlyId: kept.id });
+    return { ...delivered, queued: delivered.pending == null || delivered.pending > 0, ...(kept.duplicate ? { duplicate: true } : {}) };
   }
 
-  /** Что сломалось за последние сутки — для /aidiag. */
+  /** Красивое сообщение не заменяет подтверждение сохранённого инцидента. */
+  async function report({ component = "bot", code = "error", title = "", detail = "", severity = "fault", hint = "" } = {}) {
+    const fingerprint = fingerprintOf(component, code), at = now();
+    const clean = redactDetail(detail, 240), label = redactDetail(title || component, 48);
+    let entry;
+    const recorded = await update(NOTICES_KEY, registry, current => {
+      const previous = current.items[fingerprint];
+      entry = { fingerprint, component: slug(component), title: label, code: slug(code), detail: clean, severity: severityOf(severity), firstAt: previous?.firstAt ?? at,
+        lastAt: at, count: (Number(previous?.count) || 0) + 1, reportedAt: Number(previous?.reportedAt) || 0, suppressed: Number(previous?.suppressed) || 0 };
+      return { ...current, items: Object.fromEntries(Object.entries({ ...current.items, [fingerprint]: entry }).sort((a, b) => b[1].lastAt - a[1].lastAt).slice(0, KEEP)) };
+    });
+    const text = incidentText({ title: label, detail: clean, count: entry?.count ?? 1, hint: redactDetail(hint || hints[component] || DEFAULT_HINTS[component] || "", 600), fingerprint, severity });
+    if (!recorded) {
+      // Единственное аварийное исключение: метаданные сбоя, не произвольная
+      // сохранённая весть. Только хозяину, раз на отпечаток за жизнь изолята;
+      // не выдаём за надёжную очередь, не ставим постоянную отметку.
+      let sent = 0;
+      if (!emergency.has(fingerprint) && emergency.size < maxPerDay) {
+        emergency.set(fingerprint, true);
+        if (owner && typeof send === "function") { try { await send(owner, text); sent = 1; } catch { /* без обещания очереди */ } }
+      }
+      return { ok: false, code: "storage_unavailable", queued: false, durable: false, sent, fingerprint };
+    }
+    const kept = await enqueue({ text, fingerprint, incident: true, legacyAt: entry.reportedAt });
+    if (!kept.ok) return { ...kept, sent: 0, fingerprint, count: entry.count };
+    if (!kept.duplicate && kept.queued) await update(NOTICES_KEY, registry, current => {
+      const item = current.items[fingerprint];
+      return !item ? null : { ...current, items: { ...current.items, [fingerprint]: { ...item, reportedAt: at } } };
+    });
+    if (!kept.queued) return { ...kept, sent: 0, fingerprint, count: entry.count };
+    const delivered = await flush({ force: true, limit: 1, onlyId: kept.id });
+    return { ...delivered, queued: delivered.pending == null || delivered.pending > 0, duplicate: Boolean(kept.duplicate), fingerprint, count: entry.count, text };
+  }
+
   async function list({ limit = 8, withinMs = DAY } = {}) {
-    const registry = await read(NOTICES_KEY);
-    const items = registry?.items && typeof registry.items === "object" ? Object.values(registry.items) : [];
-    return items
-      .filter(item => item && now() - Number(item.lastAt ?? 0) <= withinMs)
-      .sort((a, b) => Number(b.lastAt ?? 0) - Number(a.lastAt ?? 0))
-      .slice(0, Math.max(1, limit));
+    const current = registry(await read(NOTICES_KEY));
+    return Object.values(current.items).filter(item => now() - item.lastAt <= withinMs).sort((a, b) => b.lastAt - a.lastAt).slice(0, Math.max(1, limit));
   }
-
-  /** Короткая строка для диагностики: «нет» — тоже ответ. */
   async function text({ limit = 5 } = {}) {
     const items = await list({ limit });
     if (!items.length) return "Сбои: нет — за сутки ничего не ломалось.";
-    const lines = items.map(item => {
-      const mark = item.severity === "degraded" ? "△" : item.severity === "info" ? "ℹ️" : "✕";
-      const times = Number(item.count ?? 1) > 1 ? ` · ${item.count} ${plural(Number(item.count))}` : "";
-      return `${mark} ${item.title}: ${item.detail}${times}`;
-    });
-    return ["Сбои (за сутки):", ...lines].join("\n");
+    return ["Сбои (за сутки):", ...items.map(item => `${item.severity === "degraded" ? "△" : item.severity === "info" ? "ℹ️" : "✕"} ${item.title}: ${item.detail}${Number(item.count) > 1 ? ` · ${item.count} ${plural(item.count)}` : ""}`)].join("\n");
   }
-
-  /** Сколько ждёт отправки: один ключ, без чтения всей очереди. */
-  async function pending() {
-    const box = await read(OUTBOX_KEY);
-    return Array.isArray(box?.items) ? box.items.length : 0;
-  }
-
-  return Object.freeze({
-    configured: persistent,
-    ownerKnown: owner != null,
-    report,
-    tell,
-    flush,
-    list,
-    text,
-    pending,
-    redactDetail,
-    fingerprintOf,
-    incidentText,
-  });
+  async function pending() { return box(await read(OUTBOX_KEY)).items.length; }
+  return Object.freeze({ configured: Boolean(store), ownerKnown: owner != null, report, tell, flush, list, text, pending, redactDetail, fingerprintOf, incidentText });
 }

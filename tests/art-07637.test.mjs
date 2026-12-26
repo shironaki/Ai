@@ -13,7 +13,7 @@ for (const row of manifest.turns) test(`185/37: принятый поворот 
   assert.equal(hash(frame), row.hash); assert.equal(frame.cx, row.axis); assert.ok(row.difference <= 4.5);
   assert.match(drawSprite(row.frame, frame), new RegExp(`id="r-her-${row.frame}"`, "u"));
 });
-test("185/37: два полных поворота, не семь левых взглядов", async () => {
-  const a = await artCoverage(); assert.equal(a.total, 70); assert.equal(a.both, 44); assert.equal(a.gaze, 51);
-  assert.equal(a.missingDirections.length, 7); assert.equal(a.turns, 26); assert.equal(a.missingTurns.length, 40);
+test("185/37→38: прежние два поворота сохранены, текущий инвентарь расширен", async () => {
+  const a = await artCoverage(); assert.equal(a.total, 70); assert.equal(a.both, 51); assert.equal(a.gaze, 51);
+  assert.equal(a.missingDirections.length, 0); assert.equal(a.turns, 29); assert.equal(a.missingTurns.length, 37);
 });
