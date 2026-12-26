@@ -20,7 +20,7 @@ test("185/38: три полных поворота, все семь недост
   const { HER_TURNS, turnOf } = await import("../miniapp/scene.js");
   const { artCoverage } = await import("../scripts/voice-coverage.mjs");
   const art = await artCoverage(); assert.equal(art.total, 70); assert.equal(art.both, 51); assert.deepEqual(art.missingDirections, []);
-  assert.equal(art.turns, 29); assert.equal(art.missingTurns.length, 37);
+  assert.equal(art.turns, 35); assert.equal(art.missingTurns.length, 31);
   for (const row of manifest.turns) {
     assert.equal(turnOf(row.pose), row.frame); assert.deepEqual(HER_TURNS[row.pose], [row.frame, "l"]);
     const sprite = (await import(`../miniapp/her/${row.pose}.js`)).default;

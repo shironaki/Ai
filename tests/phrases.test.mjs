@@ -403,7 +403,7 @@ test("словарь 0.33.0: знания наизусть — меры, кал�
 test("словарь 0.33.0: блок знаний и у хозяина доходит до словаря — «выучи», уроки и настройки его не перехватывают", async () => {
   const ABOUT = ["ты учишься", "как тебя учить", "откуда ты знаешь", "ты обижаешься", "как с тобой подружиться", "почему ты устаешь", "ты читаешь файлы", "ты знаешь киблу", "ты напоминаешь о посте", "ты все записываешь"];
   const block = SECTIONS.filter(item => /^!?знание:/u.test(item.n) || ABOUT.includes(item.n));
-  assert.equal(block.length, 131, "130 прежних тем знаний и новая в 0.76.38");
+  assert.equal(block.length, 132, "131 прежняя тема блока и новая в 0.76.39");
   reset();
   const h = heart({ PHRASES: true, SOURCES: true, AI_MODELS: [] }, { now: () => NOON, random: () => 0 });
   const missed = [];
@@ -553,4 +553,9 @@ test("знание0.76.38: молния и гром — свет приходи�
     reset(); await heart(ON, { now: () => NOON }).onMessage(message(text, { id }), KEY);
     assert.match(last(id), /свет/iu); assert.match(last(id), /звук/u); assert.match(last(id), /укрыти/u); assert.equal(chats().length, 0);
   }
+});
+
+test("знание0.76.39: иней — лёд из пара, не обязательно замёрзшая роса", async () => {
+  const text = "почему появляется иней"; assert.deepEqual(book.match(text), ["знание: образование инея"]);
+  for (const id of [5, OWNER]) { reset(); await heart(ON, { now: () => NOON }).onMessage(message(text, { id }), KEY); assert.match(last(id), /пар/u); assert.match(last(id), /л[её]д|льд/u); assert.equal(chats().length, 0); }
 });

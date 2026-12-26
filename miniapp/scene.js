@@ -2024,22 +2024,17 @@ export const HER_FRAMES = Object.freeze({
  */
 export const HER_TURNS = Object.freeze({
   work: ["workc", "r"], "home-work": ["home-workc", "l"], tea: ["teac", "r"], "home-tea": ["home-teac", "l"],
-  // 0.54.0 — сидя в кресле: с блокнотом, с кружкой, с книгой. В куртке — вправо (к окну), в свитере — влево.
   work3: ["work3c", "r"], "home-work3": ["home-work3c", "l"], tea3: ["tea3c", "r"], "home-tea3": ["home-tea3c", "l"],
   read: ["readc", "r"], "home-read": ["home-readc", "l"],
-  // Стоя у подоконника с блокнотом и с метёлкой: сторону художник выбрал сам — влево в обоих нарядах.
   work2: ["work2c", "l"], "home-work2": ["home-work2c", "l"], tidy: ["tidyc", "l"], "home-tidy": ["home-tidyc", "l"],
-  // 0.75.2 (11.12.2026, «повороты головы — делай»): стоя с гирляндой под ёлкой, с ленточкой, зевающая и с кружкой
-  // — вправо; нарядных (157) не трогали.
   tea2: ["tea2c", "r"], play: ["playc", "r"], tired: ["tiredc", "r"],
-  // 0.75.3: остальные стоящие — обиженная (у карты и у полки), ревнивая (у карты, на полке, у полки), танцующая с
-  // лентой, зевающая под гирляндой. Сторона та же — вправо. Сон — тоже поворот: она поднимает лицо, не просыпаясь.
   pout: ["poutc", "r"], pout2: ["pout2c", "r"], jealous: ["jealousc", "r"], jealous2: ["jealous2c", "r"],
   play2: ["play2c", "r"], tired2: ["tired2c", "r"], sleep: ["sleepc", "r"],
-  // Вечерние повороты влево (37–38); оси сверены.
   "home-tired2": ["home-tired2c", "l"], "home-jealous": ["home-jealousc", "l"],
 
   "home-play": ["home-playc", "l"], "home-pout": ["home-poutc", "l"], "home-pout2": ["home-pout2c", "l"],
+  "home-tea2": ["home-tea2c", "l"], "home-play2": ["home-play2c", "l"], "home-jealous2": ["home-jealous2c", "l"],
+  "hoodie-tea": ["hoodie-teac", "l"], "hoodie-read": ["hoodie-readc", "r"], "hoodie-work": ["hoodie-workc", "r"],
 });
 export const turnOf = (name) => (typeof name === "string" && Object.hasOwn(HER_TURNS, name) ? HER_TURNS[name][0] : null);
 const FRAME_NAMES = new Set([...Object.values(HER_FRAMES), ...Object.values(HER_TURNS)].map(([name]) => name));

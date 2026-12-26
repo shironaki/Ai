@@ -41,7 +41,7 @@ import { moodOf as feelingNow, behaviourOf } from "./mood.js";
 import { tire, tiredNow, runningLow, staminaLine, TIRED_KEY } from "./stamina.js";
 import { parseGreet, greetSettings, GREET_KEY, GREET_WINDOW_MS } from "./greet.js";
 import { fajrOn, parseFajr, prayersOn, ishaRule, methodExtras, DAY_TIMES, SHIFT_MAX, FAJR_METHODS, FAJR_ANGLE } from "./fajr.js";
-import { parsePrayer, prayerInfo, inWords, PRAYERS, PRAYER_KEYS, PRAYER_KEY, PRAYER_SUBS_MAX, PRAYER_LATE_MS } from "./prayer.js";
+import { parseDua, duaText, parsePrayer, prayerInfo, inWords, PRAYERS, PRAYER_KEYS, PRAYER_KEY, PRAYER_SUBS_MAX, PRAYER_LATE_MS } from "./prayer.js";
 import { parseQibla, qiblaOf, compassWords, kmText } from "./qibla.js";
 import { parseFast, fastDay, nextRamadan, nearestRamadan, fastRule, FAST_KEY, FAST_SUBS_MAX, SUHUR_LEAD_MIN, SUHUR_LEAD_MAX, FAST_SHIFT_MAX } from "./ramadan.js";
 import { parsePostcard, postcardPrompt, parseHoliday, holidaysOf, holidayDate, OCCASIONS, HOLIDAYS_KEY, HOLIDAYS_MAX } from "./postcard.js";
@@ -142,10 +142,11 @@ export function rightsFrames(facts = null) {
  * С 0.21.0 сердце говорит о новой сборке само — первым же сообщением; с 0.22.0
  * — сразу после публикации, не дожидаясь, пока ей кто-нибудь напишет.
  */
-export const BUILD = "0.76.38";
+export const BUILD = "0.76.39";
 
 /** Что изменилось в этой сборке — словами для владельца, не списком коммитов. */
 export const RELEASE_NOTES = Object.freeze([
+  "0.76.39 — просьбу «делай за меня дуа» понимаю сама: отвечаю добрым пожеланием вместо отказа модели. Подбираю слова для десяти ситуаций; три фрагмента Корана показываю с источником, смыслом и приблизительной транскрипцией. Свои тексты не называю хадисами, молитву вне чата не обещаю. В списке непонятого сразу называю до трёх ушедших реплик. Добавила шесть поворотов прежних поз; новое знание — как появляется иней",
   "0.76.38 — служебные вести сохраняю до отправки, а не помечаю заранее сказанными. Одновременные обработчики не затирают новые сообщения; после обрыва весть повторяется по истечении аренды. Неизвестный ответ отправки не считаю подтверждением, переполнение не удаляет несказанное. Возможен дубль при потере подтверждения. Утренняя сводка не закрывает день до сохранения текста. Все семь недостающих левых взглядов закончены, добавлены три поворота прежних поз; новое знание — молния и гром",
   "0.76.37 — отложенный вопрос больше не удаляю до отправки ответа: он остаётся в памяти под двухминутной арендой и переживает обрыв изолята. Отказ записи не называю переполнением, неизвестное состояние очереди — пустотой. После потери подтверждения возможен повтор; удаление данных отменяет и взятый вопрос. ВК больше не скрывает отказ отправки от сердца. Добавила знание о скороварке и два поворота головы прежним вечерним позам",
   "0.76.36 — объявление новой сборки переживает сбой подготовки, отправки и смену изолята: текст и состояние храню вместе с номером сборки, повторяю сохранённую весть обычным будильником. Одновременную отправку ограничивает двухминутная аренда; если подтверждение после отправки потерялось, возможен повтор. В статусе отличаю ожидание от ответа Telegram. Добавила знание о форме мыльного пузыря и три левых взгляда существующим позам",
@@ -4007,6 +4008,8 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
    * Напоминание — в личку, каждому, кто попросил; школу для асра выбирает хозяин.
    */
   async function prayerWords(turn, prompt) {
+    const dua = parseDua(prompt);
+    if (dua) return say(turn, duaText(dua));
     const asked = parsePrayer(prompt);
     if (!asked) return null;
     if (turn.dry) return say(turn, "Посчитала бы время намаза — репетиция.");
@@ -4701,7 +4704,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
       if (later) return say(turn, [cleaned, later].filter(Boolean).join(" "));
       return say(turn, cleaned ? `${cleaned} Больше показать нечего.` : "Пока нечего показать: короткого, чего я не узнала бы, не было.");
     }
-    return say(turn, `Короткое, чего я не узнала и отдала модели (${rows.length}):\n${rows.map((row, index) => `${index + 1}. «${row.text}»${row.n > 1 ? ` ×${row.n}` : ""}`).join("\n")}${cleaned ? `\n\n${cleaned}` : ""}${later ? `\n\n${later}` : ""}\n\nНаучить сразу: на «фраза» отвечай «ответ». Без кавычек — с двоеточием: на привет отвечай: здравствуй. Или перешлите список в чат разработки — фразы попадут в словарь. Очистить — «забудь непонятное».\nМогу сама предложить ответы, а вы выберете — «предложи ответы» (один вопрос к модели).\nЧто было перед фразой и что я ответила — «разбор 2».`);
+    return say(turn, `Короткое, чего я не узнала и отдала модели (${rows.length}):\n${rows.map((row, index) => `${index + 1}. «${row.text}»${row.n > 1 ? ` ×${row.n}` : ""}`).join("\n")}${cleaned ? `\n\n${cleaned}` : ""}${later ? `\n\n${later}` : ""}\n\nНаучить сразу: на «фраза» отвечай «ответ». Без кавычек — с двоеточием: на привет отвечай: здравствуй. Или перешлите список в чат разработки — фразы попадут в словарь. Очистить — «забудь непонятное».\nМогу сама предложить ответы, а вы выберете — «предложи ответы» (один вопрос к модели).\nЧто было перед фразой и что я ответила — «разбор 2».${removed.length ? `\nВ этой сверке ушли: ${removed.slice(0, 3).map(row => `«${row.text}»`).join(", ")}${removed.length > 3 ? ` и ещё ${removed.length - 3}` : ""}. Подробно — «какая реплика ушла из списка?».` : ""}`);
   }
 
   /**
@@ -4738,7 +4741,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
         || parseIntent(text) || matchPhrase(text) || parseSecretary(text) || parseTeach(text) || parsePropose(text)
         || introRequest(text) || addressDrop(text) || addressRequest(text) || lengthRequest(text) || formRequest(text) || nameQuestion(text)
         // «Уверена?» — её умение (перепроверить ответ); без свежего ответа это продолжение разговора, а не пробел словаря.
-        || parseSure(text));
+        || parseSure(text) || parseDua(text));
     } catch { return false; }
   }
   /**
@@ -9024,7 +9027,7 @@ export function createHeart({ db = null, api = null, fetchImpl = null, InputFile
     const byHeart = Boolean(spoken?.some(name => /^!?знание:/u.test(name)));
     const request = !byHeart && Boolean(parseDiscussion(prompt) || parseChatInspect(prompt) || (MANNERS && parseAccent(prompt)) || (PHRASES && parseJoke(prompt)) || (CHAT_MEMORY && parseMissed(prompt)) || (CHAT_MEMORY && inGroup && parseJudge(prompt)) || (LIKES && inGroup && parseKnow(prompt)) || (PHRASES && owner(actorId) && parsePropose(prompt)?.ask && !parsePropose(prompt).loose) || (NEWS && parseNews(prompt)?.show) || (ADVICE && wikiDayAsk(prompt) === "day") || (SEARCH && parseSearch(prompt)) || (SCENES && parseScene(prompt)?.start != null || (STICKERS && parseStickerAsk(prompt)) || parseSkillAsk(prompt, SKILLS)) || (PARTNER && parsePartner(prompt)?.lang) || (CARDS && parseCards(prompt) && !parseCards(prompt).stop) || (LIKES && parseTaste(prompt)) || matchPhrase(prompt) || parseIntent(prompt) || calculate(prompt) || detectSource(lowered) || parsePicture(lowered) || parseMedia(prompt)
       || noted || parseQuote(prompt) || (parseScore(prompt) && !parseScore(prompt).soft) || parseCard(prompt) || parseDaily(prompt) || (parseHabit(prompt) && !parseHabit(prompt).soft) || parseQuiet(prompt) || parseQuestion(prompt) || parsePoll(prompt) || parseWhois(prompt) || parseChatSetting(prompt) || parseParty(prompt)
-      || parsePrayer(prompt) || parseFajr(prompt) || parseFast(prompt) || parseQibla(prompt) || parseHoliday(prompt) || (FEASTS && parseFeast(prompt)) || parseRiddle(prompt) || (TRANSLATE && draw.available && parseTranslate(prompt)) || (CHAT_MEMORY && parseDaySum(prompt)) || (LIKES && parseEvening(prompt))
+      || parseDua(prompt) || parsePrayer(prompt) || parseFajr(prompt) || parseFast(prompt) || parseQibla(prompt) || parseHoliday(prompt) || (FEASTS && parseFeast(prompt)) || parseRiddle(prompt) || (TRANSLATE && draw.available && parseTranslate(prompt)) || (CHAT_MEMORY && parseDaySum(prompt)) || (LIKES && parseEvening(prompt))
       || (SENSES && parseLink(prompt, { quoted: String(message.reply_to_message?.text ?? message.reply_to_message?.caption ?? ""), bare: turn.isPrivate })));
 
     // Отгадка в «крокодиле» — ответ на сообщение стола: не разговор и не ход

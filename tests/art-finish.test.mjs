@@ -24,6 +24,6 @@ test("185: у всех51поз с веками теперь есть насто�
   assert.equal(art.total, 70); assert.equal(art.blink, 51); assert.equal(art.smile, 51);
   assert.equal(art.gaze, 51); assert.deepEqual(art.missingGaze, []);
   assert.equal(art.both, 51); assert.equal(art.missingDirections.length, 0);
-  assert.equal(art.missingTurns.length, 37);
+  assert.equal(art.missingTurns.length, 31);
   assert.equal(manifest.poses.flatMap(row => row.added).length, 23);
 });

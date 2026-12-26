@@ -1,0 +1,105 @@
+{
+  "base": "0.76.38",
+  "turns": [
+    {
+      "pose": "home-tea2",
+      "frame": "home-tea2c",
+      "side": "l",
+      "axis": 0.456,
+      "difference": 2.54,
+      "hash": "ce742195d08b10e715ebf1c44fb25b9a254958f33d511b5a6045f57cef64e1c0",
+      "original": {
+        "w": "7a20311cf7a4b222d436424480bc65dd0f9d2cefcbbb1fa148ca0d7e1d5bb55a",
+        "h": "bdc5d8a48c23897906b09a9a3680bd2e9c8b3121edbda36f949800f0959c8d55",
+        "cx": "cf2fec62d958fbae0222d7b8a1a9741de6190c141389b46b3c3aa4fa8a79ffcf",
+        "blink": "f867c3d5f0a0962f6647a9eb2471f8e91048d109a8cfb287a648aec606b575e7",
+        "smile": "645010355fb3db3993d40f22d61d920ce7d7a34d05b2b6a5d5aa2422ec310bc9",
+        "lookl": "4d26396db519a392126bb947c5af31e64adbec310d2e0ad60f2c76451af7e04d",
+        "lookr": "72341aa2b2282a94be4cf35080ff3c4eabe60952430a76be02132329254a6ce9",
+        "src": "983e320c336e51d2ffcb3a01b19b1e3bb50052975abaf39898603de58f4e96be"
+      }
+    },
+    {
+      "pose": "home-play2",
+      "frame": "home-play2c",
+      "side": "l",
+      "axis": 0.552,
+      "difference": 3.21,
+      "hash": "fc358d1a7a3a09a463553c133caf007d9855c11ad0f6c7183ccb4004d692077a",
+      "original": {
+        "w": "5de664ef205f95d4a68b69b148eecb04f110ac95ef77f4e5158ae315a76ddd8a",
+        "h": "02f99d2002c703f1669e358989f1663e1e38e96297dcb3bb70fb67b0d74fb877",
+        "cx": "b105f0639538ab8068c194d308bb5e544e7aa60ceb0f4f90c3ab8ebfce1231cb",
+        "src": "103332948182d2669fcdaba053a8f423765c0a2b5e953a052184a20271413af1"
+      }
+    },
+    {
+      "pose": "home-jealous2",
+      "frame": "home-jealous2c",
+      "side": "l",
+      "axis": 0.485,
+      "difference": 2.45,
+      "hash": "b49fe6241a0ba1c670aa07fb4365b14fc69ab270bd296dd8f37c07c785333b46",
+      "original": {
+        "w": "058d5d43bf485bf78dda1ed4eaf8b78e3106f3c6364c625ead2cc3aeb1908237",
+        "h": "bdc5d8a48c23897906b09a9a3680bd2e9c8b3121edbda36f949800f0959c8d55",
+        "cx": "1aeed5b36de33d170439e706781ecc30677476ad50a43b04c8c9dec9b57b59b1",
+        "src": "1d5a2477a4c893171f291ff559945b129c87154f69d7e14c07f6eac21ff0e486"
+      }
+    },
+    {
+      "pose": "hoodie-tea",
+      "frame": "hoodie-teac",
+      "side": "l",
+      "axis": 0.486,
+      "difference": 2.6,
+      "hash": "6bd2cbb3a738fac557792c79ad41ac589cc59db791099266baf6c970d4cf3077",
+      "original": {
+        "w": "7a20311cf7a4b222d436424480bc65dd0f9d2cefcbbb1fa148ca0d7e1d5bb55a",
+        "h": "bdc5d8a48c23897906b09a9a3680bd2e9c8b3121edbda36f949800f0959c8d55",
+        "cx": "cf2fec62d958fbae0222d7b8a1a9741de6190c141389b46b3c3aa4fa8a79ffcf",
+        "blink": "96c79114bd595f661fb763a2214284a553ca3284411aa85134475fdb2703ed94",
+        "smile": "6a7522f8abc66dbde81981912b39885a4da456987ed6d1e2ad666c4ca1c79543",
+        "lookl": "b0fd4a82735f48b4c5f267cc177a9d8e6a8611a0afef204e715822c35a6f67d8",
+        "lookr": "c49b6b6e1001c10c1f5fe2ab77e135ca71e8a6ae325335c8081871314e67f879",
+        "src": "0b1ee6b2aef4a385f743fb9a066a4c853d3d2ac86a7919ca8bc091cb2ee8b40a"
+      }
+    },
+    {
+      "pose": "hoodie-read",
+      "frame": "hoodie-readc",
+      "side": "r",
+      "axis": 0.54,
+      "difference": 3.71,
+      "hash": "5a2dae34ef55611f74d2bf77f7ec9c4adc816880cfd0cfc9f9afac32a130881f",
+      "original": {
+        "w": "9512d95d00d61bdec03d2b99d6ecc455ee5644ae52d10e7c4a61c93062dc97a3",
+        "h": "d829857eb1366e70be857a69886d1555af0d32681beab068afb93492c2e2b843",
+        "cx": "6981dbf618796e31cd4e53b987d005486256f9632b721ca19d3cdbe4e0c46b73",
+        "blink": "6ed2bae087af02504f42e9e3fdc6fe0d5254de722f62508faece317223898717",
+        "smile": "77db6a85a57c62535566dce7bca44950d860c586b79c7a41bd6435dfa4591f0a",
+        "lookr": "2fecb04ddffe3aaff146a1128b2862376944aec97a52caf42f32ecf65492bc66",
+        "lookl": "3f16a80f96b6172f4958d643ba29efe6400699b304518842789f139b73045f5a",
+        "src": "0d4c98cf17aab482b8f66d24a7abb84c1fb3a72a5a2328e28db93b4bc1631990"
+      }
+    },
+    {
+      "pose": "hoodie-work",
+      "frame": "hoodie-workc",
+      "side": "r",
+      "axis": 0.57,
+      "difference": 2.41,
+      "hash": "5884a2ec3c96cb757c7eba07eabb4b3e90137ea9597c38578c6e08172e283386",
+      "original": {
+        "w": "865736a1c30a82dc67aba820360a01b1d9d0da5643234cd07c4d60b06eb530c5",
+        "h": "bdc5d8a48c23897906b09a9a3680bd2e9c8b3121edbda36f949800f0959c8d55",
+        "cx": "152256816eb5d98744f9f53cffb59a2fbc270a7c15d8976bcab1285d61fe4f9b",
+        "blink": "d87314e90f144133fc65d23cb695568f43445f5a95d0b720989567ad276e4311",
+        "smile": "c0fd6156a7afb0c213ce0d2624490194e83834b8482bcfe00a6e36281ae05eac",
+        "lookr": "ce3317965f11147b65b29382208cc08032a6e2d92728adea21d953b38fd71d8a",
+        "lookl": "e676545f2a24338c827cc8520d8884c8fc38c696c48bed5d4b277e7f28c3d04a",
+        "src": "6f6e0be09bedc0702bb19f212233adb4531623481834f8773e7d08b0f44cf200"
+      }
+    }
+  ]
+}

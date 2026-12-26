@@ -15,5 +15,5 @@ for (const row of manifest.turns) test(`185/37: принятый поворот 
 });
 test("185/37→38: прежние два поворота сохранены, текущий инвентарь расширен", async () => {
   const a = await artCoverage(); assert.equal(a.total, 70); assert.equal(a.both, 51); assert.equal(a.gaze, 51);
-  assert.equal(a.missingDirections.length, 0); assert.equal(a.turns, 29); assert.equal(a.missingTurns.length, 37);
+  assert.equal(a.missingDirections.length, 0); assert.equal(a.turns, 35); assert.equal(a.missingTurns.length, 31);
 });

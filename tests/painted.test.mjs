@@ -197,6 +197,8 @@ test("поворот головы: третий кадр позы лежит р�
     play2: ["play2c", "r"], tired2: ["tired2c", "r"], sleep: ["sleepc", "r"],
     "home-tired2": ["home-tired2c", "l"], "home-jealous": ["home-jealousc", "l"],
     "home-play": ["home-playc", "l"], "home-pout": ["home-poutc", "l"], "home-pout2": ["home-pout2c", "l"],
+    "home-tea2": ["home-tea2c", "l"], "home-play2": ["home-play2c", "l"], "home-jealous2": ["home-jealous2c", "l"],
+    "hoodie-tea": ["hoodie-teac", "l"], "hoodie-read": ["hoodie-readc", "r"], "hoodie-work": ["hoodie-workc", "r"],
   });
   // Каким рисунком страница приходит к этой позе: состояние и место.
   // 0.66.0: с кружкой у окна она сидит на подоконнике (`tea4`); стоящая с кружкой (`tea`) — у карты звёздного неба.
@@ -226,8 +228,9 @@ test("поворот головы: третий кадр позы лежит р�
     // Ось кадра — там же, где у позы, с поправкой на волосы (`bash scripts/verify.sh axis` ставит её по ногам).
     assert.ok(Math.abs(turn.cx * turn.w - base.cx * base.w) <= base.w * 0.12, `${turnName}: ось ${turn.cx} против ${base.cx}`);
     assert.match(scene.drawSprite(turnName, turn), new RegExp(`^<image id="r-her-${turnName}" width="${turn.w}" height="${turn.h}"`, "u"));
-    const [key, where] = HOW[pose.replace(/^home-/u, "")];
-    const described = { part: pose.startsWith("home-") ? "вечер" : "день", sky: "clear", plant: "wet", her: { key, pose: where, beat: true, ...(pose.startsWith("home-") ? { wear: "home" } : {}) }, cat: null, things: [] };
+    const [key, where] = HOW[pose.replace(/^(?:home|hoodie)-/u, "")];
+    const wear = pose.startsWith("home-") ? "home" : pose.startsWith("hoodie-") ? "hoodie" : null;
+    const described = { part: pose.startsWith("home-") ? "вечер" : "день", sky: "clear", plant: "wet", her: { key, pose: where, beat: true, ...(wear ? { wear } : {}) }, cat: null, things: [] };
     assert.equal(scene.spriteOf(described), pose);
     const sprites = { [pose]: base, ...(frame ? { [frameName]: frame } : {}), [turnName]: turn };
     const withTurn = scene.drawParts(described, { sprites }).parts.join("");
