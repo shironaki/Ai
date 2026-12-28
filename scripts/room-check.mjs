@@ -119,8 +119,55 @@ const failures = [];
 const fail = (text) => { failures.push(text); console.log(`  ✗ ${text}`); };
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 
+/** Часы сценария, не устройства: #part=день не должен ночью неожиданно надевать свитер.
+ * Date.now продолжает идти — сроки, переходы и таймеры проверяются по-настоящему.
+ */
+async function roomPage() {
+  const tab = await browser.newPage();
+  await tab.evaluateOnNewDocument(() => {
+    const NativeDate = Date;
+    const offset = new NativeDate(2026, 10, 18, 13, 0, 0).getTime() - NativeDate.now();
+    globalThis.Date = class extends NativeDate {
+      constructor(...args) { super(...(args.length ? args : [NativeDate.now() + offset])); }
+      static now() { return NativeDate.now() + offset; }
+    };
+  });
+  return tab;
+}
+
+
+
+/**
+ * С 0.73.0 снизу три подсказки, а не пять постоянных кнопок. Нельзя требовать
+ * нажатия скрытой подсказки: то же действие доступно на рисунке. Нажимаем
+ * видимую кнопку либо доступную точку зоны — не вызываем .click() скрытого узла.
+ */
+async function tapCare(tab, act) {
+  const selector = `#actions button[data-act="${act}"]`;
+  const visible = await tab.$eval(selector, node => !node.hidden && node.getBoundingClientRect().width > 0);
+  if (visible) await tab.tap(selector);
+  else {
+    await tab.$eval(`#room .zones [data-act="${act}"]`, node => node.scrollIntoView({ block: "center" }));
+    const point = await tab.evaluate(name => {
+      const node = document.querySelector(`#room .zones [data-act="${name}"]`);
+      const box = node.getBoundingClientRect();
+      for (const [fx, fy] of [[0.5, 0.5], [0.3, 0.5], [0.7, 0.5], [0.5, 0.3], [0.5, 0.7], [0.2, 0.2], [0.8, 0.2], [0.2, 0.8], [0.8, 0.8]]) {
+        const x = box.left + box.width * fx, y = box.top + box.height * fy;
+        if (document.elementFromPoint(x, y)?.closest?.("[data-act]") === node) return { x, y };
+      }
+      return null;
+    }, act);
+    if (!point) throw new Error(`забота «${act}»: подсказка скрыта, а зона рисунка заслонена`);
+    await tab.touchscreen.tap(point.x, point.y);
+  }
+  if (act === "tea") {
+    await tab.waitForSelector('#teas:not([hidden]) [data-tea="жасмин"]', { visible: true });
+    await tab.tap('#teas [data-tea="жасмин"]');
+  }
+}
+
 try {
-  const page = await browser.newPage();
+  const page = await roomPage();
   const errors = [];
   page.on("pageerror", (error) => errors.push(String(error)));
   // Скрипт Telegram в песочнице недоступен — это не ошибка страницы: без него она и должна стать витриной.
@@ -423,10 +470,10 @@ try {
       }
     }
   }
-  // Кнопки под рисунком: второй раз за день — другие слова; кнопка остаётся отмеченной.
+  // Повтор заботы: подсказкой, если она сейчас видна, иначе — местом на рисунке.
   for (const act of ["pet", "feed", "play", "tea", "water"]) {
     const before = await said();
-    await page.tap(`#actions button[data-act="${act}"]`);
+    await tapCare(page, act);
     await pause(450);
     const after = await said();
     if (!after || after === before) fail(`кнопка «${act}»: её слова не изменились`);
@@ -543,7 +590,7 @@ try {
   console.log("4. Движение");
   // Свежая страница: на прежней рисунки перебирались. Часы движения здесь останавливаются и ставятся руками —
   // так сдвиг дождя меряется точно, а не «примерно через полсекунды».
-  const stage = await browser.newPage();
+  const stage = await roomPage();
   await stage.goto(`${origin}/index.html#part=${encodeURIComponent("вечер")}&things=all`, { waitUntil: "load", timeout: 30_000 });
   await pause(900);
   const motion = await stage.evaluate(async () => {
@@ -630,7 +677,7 @@ try {
     for (let mask = 1; mask < 2 ** names.length - 1; mask += 1) {
       stale = new Set(names.filter((_, index) => mask & (1 << index)));
       mixes += 1;
-      const tab = await browser.newPage();
+      const tab = await roomPage();
       const broken = [];
       tab.on("pageerror", (error) => broken.push(String(error)));
       tab.on("console", (message) => { if (message.type() === "error" && !/net::ERR_/u.test(message.text())) broken.push(message.text()); });
@@ -639,7 +686,7 @@ try {
       const got = await tab.evaluate(() => ({ state: document.querySelector("#app")?.dataset.state ?? "", art: document.querySelectorAll("#inside *").length, sky: document.querySelectorAll("#backdrop *").length }));
       let fed = false;
       try {
-        await tab.tap('#actions button[data-act="feed"]');
+        await tapCare(tab, "feed");
         await pause(350);
         fed = await tab.$eval('#actions button[data-act="feed"]', (node) => node.classList.contains("done"));
       } catch { fed = false; }
@@ -661,7 +708,7 @@ try {
     // работает, а страница просит картинку снова; пришла — встаёт на место. Память телефона перед каждым случаем
     // пуста: прежние шаги оставили в ней картинки, и без этого она поднялась бы оттуда.
     const fresh = async (hash) => {
-      const tab = await browser.newPage();
+      const tab = await roomPage();
       const broken = [];
       tab.on("pageerror", (error) => broken.push(String(error)));
       // Отказ сервера на сам файл картинки — ожидаемое: его мы и устроили. Всё остальное — ошибка.
@@ -680,7 +727,7 @@ try {
     }));
     const feeds = async (tab) => {
       try {
-        await tab.tap('#actions button[data-act="feed"]');
+        await tapCare(tab, "feed");
         await pause(350);
         return await tab.$eval('#actions button[data-act="feed"]', (node) => node.classList.contains("done"));
       } catch { return false; }
@@ -752,7 +799,7 @@ try {
     // 0.53.0 (идея 202): стены, пол, окно и мебель — картинка художника с прозрачным стеклом, вещи — с листа; пока
     // картинки нет, комната нарисована кодом, а пришла — встаёт на место. Память телефона перед случаем пуста.
     const enter = async (hash, clear = true) => {
-      const tab = await browser.newPage();
+      const tab = await roomPage();
       const broken = [];
       tab.on("pageerror", (error) => broken.push(String(error)));
       tab.on("console", (message) => { if (message.type() === "error" && !/net::ERR_|404/u.test(message.text())) broken.push(message.text()); });
@@ -779,7 +826,7 @@ try {
     }));
     const feeds = async (tab) => {
       try {
-        await tab.tap('#actions button[data-act="feed"]');
+        await tapCare(tab, "feed");
         await pause(350);
         return await tab.$eval('#actions button[data-act="feed"]', (node) => node.classList.contains("done"));
       } catch { return false; }
@@ -903,7 +950,7 @@ try {
   // ── 7. она живая: позы, веки, звук ─────────────────────────────────────────
   console.log("7. Позы, моргание, звук, снег");
   {
-    const tab = await browser.newPage();
+    const tab = await roomPage();
     const broken = [];
     tab.on("pageerror", (error) => broken.push(String(error)));
     tab.on("console", (message) => { if (message.type() === "error" && !/net::ERR_/u.test(message.text())) broken.push(message.text()); });
@@ -1105,7 +1152,7 @@ try {
     if (lineNames.length && saidLine !== lineNames.at(-1)) fail(`голос: под рисунком записанных строк — ${lineNames.length} (${lineNames.join(", ")}), а вслух последней прозвучала «${saidLine}»`);
     console.log(`  строки под рисунком: ${lineNames.length ? `записанных — ${lineNames.length}, сказаны вслух (последняя — «${saidLine}»)` : "записанных нет — промолчала"}`);
     // Забота со звуком: мурчание — и ни одной ошибки.
-    await tab.tap('#actions button[data-act="pet"]');
+    await tapCare(tab, "pet");
     await pause(500);
     // Запомненное «включено» ждёт первого касания страницы: телефон не даст звучать без него.
     await tab.reload({ waitUntil: "load" });
@@ -1144,7 +1191,7 @@ try {
   // ── 8. своя жизнь, погода, смена часа (0.44.0) ─────────────────────────────
   console.log("8. Своя жизнь, погода, смена часа, сценка на рисунке");
   {
-    const tab = await browser.newPage();
+    const tab = await roomPage();
     const broken = [];
     const failed = failures.length;
     tab.on("pageerror", (error) => broken.push(String(error)));
@@ -1196,9 +1243,9 @@ try {
     if (!tapped) fail(`нажали на неё, а слова не о следующем занятии: «${(await now()).say.slice(0, 60)}»`);
 
     // Забота: во второй раз Байт «перевернулся на спину» — и на рисунке он на спине.
-    await tab.tap('#actions button[data-act="pet"]');
+    await tapCare(tab, "pet");
     await pause(500);
-    await tab.tap('#actions button[data-act="pet"]');
+    await tapCare(tab, "pet");
     // С 0.46.0 Байт идёт шагом (до четырёх с половиной секунд через всю комнату) — ждать его дольше.
     const belly = await until(seen => /на спину/u.test(seen.say) && seen.cat.includes("belly"), 7000, 150);
     if (!belly) { const seen = await now(); fail(`погладили второй раз: слова «${seen.say.slice(0, 50)}», а Байт на рисунке — ${JSON.stringify(seen.cat)}`); }
@@ -1299,7 +1346,7 @@ try {
     await heart.onRoom({ do: "look" }, ctx);
     // Четыре дня спустя: 14-го у неё был перерыв, 15-го она нашла книгу — об этом сценка встречи.
     clockAt = Date.parse("2026-11-17T09:00:00Z");
-    const tab = await browser.newPage();
+    const tab = await roomPage();
     const broken = [], calls = [];
     let drop = 0, shotBytes = 0;
     tab.on("pageerror", (error) => broken.push(String(error)));
@@ -1383,7 +1430,7 @@ try {
       if (!(record.open > 0)) fail("повтор: окно закрылось обратно — действие выполнено дважды");
       // Связи нет совсем: комната остаётся на экране, внизу «нет связи», кнопка «ещё раз» повторяет то же действие.
       drop = 9;
-      await tab.click('#actions [data-act="feed"]');
+      await tapCare(tab, "feed");
       const lostLink = await wait9(seen => seen.tone === "warn" && seen.retry && seen.down === "1", 8000);
       if (!lostLink) fail(`нет связи: ждали слова комнаты, кнопку «ещё раз» и пометку внизу: ${JSON.stringify(await page9()).slice(0, 260)}`);
       else if (lostLink.state !== "ready" || lostLink.art < 200 || !/нет связи/u.test(lostLink.foot)) fail(`нет связи: комната должна остаться на экране: состояние ${lostLink.state}, частей ${lostLink.art}, внизу «${lostLink.foot}»`);
@@ -1405,9 +1452,14 @@ try {
       if (reports.length !== 1 || JSON.stringify(reports[0]).includes("query_id")) fail(`отчёт об ошибках: ждали один, без подписи; пришло ${reports.length}`);
       // Страница свёрнута: движение на рисунке стоит; вернулись — идёт.
       await tab.evaluate(() => { Object.defineProperty(document, "hidden", { configurable: true, get: () => true }); document.dispatchEvent(new Event("visibilitychange")); });
-      await pause(300);
-      const asleep = await page9();
-      if (!asleep.resting || asleep.running) fail(`свёрнутая страница: движение не остановлено (слово «resting»: ${asleep.resting}, идёт анимаций: ${asleep.running})`);
+      // Пауза animation-play-state не останавливает конечный CSS transition (.fr.c — до 0,55 с).
+      // Ждём ограниченно, не игнорируем движение: бесконечная анимация всё равно даст ошибку.
+      const asleep = await wait9(seen => seen.resting && !seen.running, 1200) ?? await page9();
+      if (!asleep.resting || asleep.running) {
+        const moving = await tab.evaluate(() => document.getAnimations().filter(animation => animation.playState === "running" && animation.effect?.target?.closest?.("#room"))
+          .map(animation => ({ type: animation.constructor.name, name: animation.animationName ?? animation.transitionProperty, target: animation.effect.target.getAttribute("class") })));
+        fail(`свёрнутая страница: движение не остановлено (слово «resting»: ${asleep.resting}, идёт анимаций: ${asleep.running}, ${JSON.stringify(moving)})`);
+      }
       const quietCalls = calls.length;
       await pause(1500);
       if (calls.length !== quietCalls) fail("свёрнутая страница спрашивает сердце");
@@ -1443,7 +1495,7 @@ try {
     }
     await tab.close();
     // Жесты: раз в ход своей жизни — слово жеста на рисунке (сердце ведёт её день, ход уходит на жест).
-    const live = await browser.newPage();
+    const live = await roomPage();
     live.on("pageerror", (error) => broken.push(String(error)));
     await live.exposeFunction("heartCall", async (input) => ({ reply: await heart.onRoom(input, ctx) }));
     await live.evaluateOnNewDocument(() => {
@@ -1468,7 +1520,7 @@ try {
       const thinker = kit.heart({ PHRASES: true }, { now: () => clockAt, random: () => 0, fetchImpl: async (url, options) => { if (String(url).endsWith("/chat/completions")) await gate; return stub.fetch(url, options); } });
       const asked = kit.chats().length, ids = [];
       let first = null;
-      const word = await browser.newPage();
+      const word = await roomPage();
       word.on("pageerror", (error) => broken.push(String(error)));
       await word.exposeFunction("heartCall", async (input) => {
         if (input.do !== "say") return { reply: await thinker.onRoom(input, ctx) };

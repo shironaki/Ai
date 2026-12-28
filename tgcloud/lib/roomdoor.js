@@ -66,6 +66,9 @@ export function createRoomDoor(deps) {
       // Мини-приложение открывается только в личке: здесь можно всё, что можно наедине.
       const turn = { actorId: userId, chatId: userId, isPrivate: true, inGroup: false, manner, extra: {}, app: true, ctx };
       const zone = zoneOf(turn);
+      // Часы её дня, названные человеком (0.76.0, хвост витрины): «желай спокойной ночи в 0:30» — витрина об этом не знает,
+      // если не сказать ей. `{ wake, bed }` — минуты от полуночи; не названо — поля нет, витрина считает по-своему.
+      const hours = (() => { try { const set = planSet(turn); return set?.wake != null || set?.bed != null ? set : null; } catch { return null; } })();
       const today = calendarDate(now(), zone);
       const feel = await feelFor(turn).catch(() => null) ?? feelingNow({ now: now(), timeZone: zone, userId });
       const formal = owner(userId) ? true : manner?.formal !== false;
@@ -127,7 +130,7 @@ export function createRoomDoor(deps) {
         // открыли окно — он уже на подоконнике; вечером приносит ей добычу; она сидит — приходит к ней (ложится у ног,
         // просится на руки). Она спит или клюёт носом — шумного он не затевает; спит сам — там, где сейчас уместно.
         const minute = minutesNow(turn), sheSleeps = she.key === "сон", awake = free && !eats && !dines && !beside && key !== "спит";
-        const event = eventNow(today, minute, planSet(turn)), bring = catGift(today);
+        const event = eventNow(today, minute, planSet(turn)), bring = catGift(today, planSet(turn));
         const prank = awake && !sheSleeps && event?.key === "prank";
         const airy = awake && !prank && airNow(state, now()) && now() - Number(state.open) < WINDOW_WATCH_MS;
         const gift = awake && !prank && !airy && !sheSleeps && Boolean(bring) && minute >= bring.from && minute < bring.to;
@@ -219,7 +222,10 @@ export function createRoomDoor(deps) {
         // переменой страница понемногу подмешивает следующий свет — зарю, закат, синеву ночи.
         return {
           step,
-          clock: { hour: feel.hour, part, day: today, left: Math.max(30_000, Math.min(byClock, sun?.left ?? byClock)), lightLeft: Math.max(30_000, sun?.left ?? byClock), ...(sun ? { light: sun.light } : {}) },
+          // `hours` (0.76.0, хвост витрины): названный человеком час подъёма и сна. Без него витрина (страница без
+          // Telegram) не знает, когда человек сказал «спокойной ночи в 0:30», и ложится в одиннадцать — расходится с сердцем.
+          // Поля нет, если человек их не называл: витрина тогда считает по своему, как раньше.
+          clock: { hour: feel.hour, part, day: today, left: Math.max(30_000, Math.min(byClock, sun?.left ?? byClock)), lightLeft: Math.max(30_000, sun?.left ?? byClock), ...(sun ? { light: sun.light } : {}), ...(hours ? { hours } : {}) },
           wardrobe: { leave: roomLine(turn, `шкаф:${wear}`), back: roomLine(turn, `переоделась:${wear}`) },
         };
       };
@@ -599,6 +605,8 @@ export function createRoomDoor(deps) {
         let words = (typeof input?.text === "string" ? input.text : "").replace(/\s+/gu, " ").trim();
         let heard = null;
         if (audio) {
+          // Миллион байт base64 — это шестьсот тысяч звука, и `VOICE_MAX` считает именно знаки строки. Страница
+          // проверяет то же самое до отправки (0.73.0): отказ здесь — уже на случай чужой сборки страницы.
           if (audio.length > VOICE_MAX) return refuse("big", "Запись слишком тяжёлая — такую я не разберу. Скажите короче.");
           if (Number(clip?.seconds) > VOICE_SECONDS) return refuse("long", "Дольше минуты я в комнате не слушаю. Скажите короче — или напишите.");
           heard = await roomHeard(turn, { audio, type: String(clip?.type ?? ""), seconds: Number(clip?.seconds) || 1 });

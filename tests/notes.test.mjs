@@ -110,7 +110,7 @@ test("«удали всё обо мне» стирает и списки с дн
   assert.ok(await h.store.get(NOTES_KEY(7)));
   await h.onMessage(message("удали всё обо мне", { id: 7 }), KEY);
   await h.onMessage(message("да, удали всё", { id: 7 }), KEY);
-  assert.match(last(7), /Готово: записей, переписки, имени и настроек больше нет/u);
+  assert.match(last(7), /Готово: мои рабочие записи, переписку, имя и настройки стёрла/u);
   assert.equal(await h.store.get(NOTES_KEY(7)), null);
 });
 

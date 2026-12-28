@@ -677,3 +677,38 @@ test("расход виден целиком: экзамен и служебны
   assert.match(today, /Мысли: 30 токенов \(gpt-oss-20b ×1\)/u);
   assert.doesNotMatch(today, /кэш/u);
 });
+
+test("0.76.11: общий 403 — запрет доступа, не диагноз ключа; совет ВК без deploy", async () => {
+  for (const platform of ["vk", "telegram"]) {
+    reset();
+    const h = heart({ ...MODELS, PLATFORM: platform, AI_PROVIDERS: [] }, { now: () => NOON });
+    sdk().fetchQueue.push(refuses(403));
+    await h.onMessage(message("расскажи что-нибудь"), KEY);
+    assert.equal(chats().length, 1, "запрет провайдера не перебирает тот же ключ на соседних моделях");
+    const notice = alerts().find(item => /HTTP 403/u.test(item.text))?.text ?? "";
+    assert.match(notice, /доступ.*запрещён/u);
+    assert.doesNotMatch(notice, /ключ основного провайдера не принят/u);
+    assert.match(notice, /регион|IP/u);
+    if (platform === "vk") { assert.match(notice, /phone\.sh vk/u); assert.doesNotMatch(notice, /phone\.sh deploy/u); }
+  }
+  reset();
+  const h = heart({ PLATFORM: "vk", AI_PROVIDERS: [] }, { now: () => NOON });
+  sdk().fetchQueue.push(refuses(401));
+  await h.onMessage(message("расскажи что-нибудь"), KEY);
+  assert.match(alerts()[0].text, /ключ основного провайдера не принят \(HTTP 401\)/u);
+  assert.match(alerts()[0].text, /phone\.sh vk/u);
+  assert.doesNotMatch(alerts()[0].text, /phone\.sh deploy/u);
+});
+
+test("0.76.11: после общего 403 независимый провайдер отвечает, причина остаётся access", async () => {
+  reset();
+  const h = heart({ ...MODELS, AI_PROVIDERS: [{ id: "spare", baseUrl: "https://spare.example/v1", models: ["spare-1"], key: "spare-key" }] }, { now: () => NOON });
+  sdk().fetchQueue.push(refuses(403), says("ответ независимого провайдера"));
+  await h.onMessage(message("расскажи что-нибудь"), KEY);
+  assert.equal(last(), "ответ независимого провайдера");
+  assert.equal(chats().length, 2);
+  assert.match(alerts()[0].text, /доступ.*запрещён.*HTTP 403/u);
+  assert.match(alerts()[0].text, /Код: brains:access/u);
+  assert.doesNotMatch(alerts()[0].text, /ключ.*не принят/u);
+  assert.match(await status(h), /доступ запрещён/u);
+});

@@ -131,6 +131,7 @@ if (doorAsk && typeof ran?.result === "string") console.log("\\u001b[36m< \\u001
 // С поддельной платформой отвечает только сердце на ней: нет его (опубликовано не отсюда, без ключа) — ответа о двери нет.
 else if (doorAsk && !process.env.FAKE_PLATFORM && process.env.FAKE_DOOR_SAYS !== "-") console.log("\\u001b[36m< \\u001b[39m\\u001b[1m" + (process.env.FAKE_DOOR_SAYS || "DOOR-SAYS name=ai_heart_bot seq=7 | Что слышала Аи от бота двери за этот опыт: | • личное сообщение бота — запрос, ответила | • правка поста — не слышала | • новый пост — не слышала | Общение ботов у Аи: включено.") + "\\u001b[22m\\u001b[2m  41ms\\u001b[22m");
 else if (args[0] === "run") console.log(args.includes("{ tick: true }") && process.env.FAKE_MISMATCH ? "{ ok: false, code: 'build_mismatch' }" : "{ ok: true }");
+if (process.env.FAKE_WAKE_FAIL && args[0] === "run" && args.some(item => item.includes("deployed: true"))) process.exit(1);
 `;
 
 /** Журналы упавших тестов — как их пишут node 24 и node 22 (сокращённо). */
@@ -245,6 +246,7 @@ export function sandbox({ lines = null, slim = true, app = false, door = false }
   const seed = join(dir, "seed"), phone = join(dir, "phone"), home = join(dir, "home"), bin = join(dir, "bin");
   for (const path of [join(seed, "scripts"), join(seed, "tgcloud/lib"), join(seed, "tgcloud/handlers"), home, bin]) mkdirSync(path, { recursive: true });
   copyFileSync(join(ROOT, "scripts/phone.sh"), join(seed, "scripts/phone.sh"));
+  copyFileSync(join(ROOT, "scripts/phone-home.mjs"), join(seed, "scripts/phone-home.mjs"));
   copyFileSync(join(ROOT, "scripts/inject-secrets.mjs"), join(seed, "scripts/inject-secrets.mjs"));
   copyFileSync(join(ROOT, "tgcloud/lib/secrets.js"), join(seed, "tgcloud/lib/secrets.js"));
   // Скрипт облегчения и его разборщик — как в настоящем коммите. `slim: false` — сборка до 0.36.3, без них.

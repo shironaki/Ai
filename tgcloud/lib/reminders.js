@@ -275,40 +275,84 @@ export function parseReminder(input, { now = Date.now(), timeZone = "UTC" } = {}
 }
 
 export function createReminders({ store = null, now = () => Date.now() } = {}) {
-  const memory = { seq: 0, items: [] };
+  let memory = { seq: 0, items: [] };
   let nextDue = 0;
   let readAt = 0;
+  const unavailable = () => ({ ok: false, code: "storage_unavailable" });
+
+  // null — достоверно отсутствующий ключ; сбой/повреждение — не пустой список.
+  function decode(value) {
+    if (value == null) return { seq: 0, items: [] };
+    const ids = new Set();
+    if (typeof value !== "object" || Array.isArray(value) || !Number.isSafeInteger(value.seq) || value.seq < 0 || !Array.isArray(value.items)
+      || value.items.some(item => {
+        if (!item || !Number.isSafeInteger(item.id) || item.id < 1 || item.id > value.seq || ids.has(item.id)
+          || !Number.isFinite(item.at) || item.userId == null || item.chatId == null) return true;
+        ids.add(item.id);
+        return false;
+      })) throw Error("reminders storage unavailable");
+    return value;
+  }
+
+  function remember(state) {
+    readAt = now();
+    nextDue = state.items.length ? Math.min(...state.items.map(item => item.at)) : Infinity;
+  }
 
   async function read() {
-    let saved = null;
-    try { saved = store && typeof store.get === "function" ? await store.get(REMINDERS_KEY) : null; } catch { saved = null; }
-    const value = saved && typeof saved === "object" ? saved : memory;
-    const state = { seq: Number(value.seq) || 0, items: Array.isArray(value.items) ? value.items : [] };
-    readAt = now();
-    nextDue = state.items.length ? Math.min(...state.items.map(item => Number(item.at) || 0)) : Infinity;
-    return state;
+    try {
+      let value = memory;
+      if (store) {
+        const checked = await store.getChecked?.(REMINDERS_KEY);
+        if (!checked?.ok) throw Error("reminders storage unavailable");
+        value = checked.value;
+      }
+      const state = decode(value);
+      remember(state);
+      return state;
+    } catch (error) {
+      readAt = 0; nextDue = 0;
+      throw error;
+    }
   }
 
-  async function write(state) {
-    memory.seq = state.seq;
-    memory.items = state.items;
-    nextDue = state.items.length ? Math.min(...state.items.map(item => Number(item.at) || 0)) : Infinity;
-    if (!store || typeof store.set !== "function") return true;
-    try { return Boolean(await store.set(REMINDERS_KEY, state)); } catch { return false; }
+  // Все изменения считают результат на свежем значении внутри strictCAS.
+  // Нет fallback set: неизвестный исход записи не становится обещанием успеха.
+  async function change(edit) {
+    let result = unavailable();
+    let pending = null;
+    try {
+      const apply = value => {
+        pending = null; result = unavailable();
+        const edited = edit(decode(value));
+        result = edited.result;
+        pending = edited.state ?? null;
+        return pending;
+      };
+      const saved = store ? await store.update?.(REMINDERS_KEY, apply, { strict: true }) : Boolean(memory = apply(memory) ?? memory);
+      if (!pending) return result;
+      if (!saved) return unavailable();
+      remember(pending);
+      return result;
+    } catch { return unavailable(); }
   }
 
-  async function add({ userId, chatId, at, text = "", messageId = null, threadId = null, inGroup = false, repeat = null, kind = "", zone = "" } = {}) {
+  async function add({ userId, chatId, at, text = "", messageId = null, threadId = null, inGroup = false, repeat = null, kind = "", zone = "" } = {}, replace = null) {
     if (userId == null || chatId == null || !Number.isFinite(at)) return { ok: false, code: "invalid" };
-    const state = await read();
-    if (state.items.filter(item => String(item.userId) === String(userId)).length >= PER_USER) return { ok: false, code: "too_many" };
-    if (state.items.length >= LIMIT) return { ok: false, code: "full" };
-    const item = {
-      id: state.seq + 1, userId: String(userId), chatId, at, text: cleanReminder(text), messageId, threadId, inGroup: Boolean(inGroup), created: now(), tries: 0,
-      ...(repeat?.kind ? { repeat } : {}), ...(kind ? { kind } : {}), ...(zone ? { zone } : {}),
-    };
-    if (!await write({ seq: item.id, items: [...state.items, item] })) return { ok: false, code: "storage_unavailable" };
-    return { ok: true, item };
+    return change(state => {
+      const items = replace ? state.items.filter(item => !replace(item)) : state.items;
+      if (items.filter(item => String(item.userId) === String(userId)).length >= PER_USER) return { result: { ok: false, code: "too_many" } };
+      if (items.length >= LIMIT || state.seq >= Number.MAX_SAFE_INTEGER) return { result: { ok: false, code: "full" } };
+      const item = {
+        id: state.seq + 1, userId: String(userId), chatId, at, text: cleanReminder(text), messageId, threadId, inGroup: Boolean(inGroup), created: now(), tries: 0,
+        ...(repeat?.kind ? { repeat } : {}), ...(kind ? { kind } : {}), ...(zone ? { zone } : {}),
+      };
+      return { state: { ...state, seq: item.id, items: [...items, item] }, result: { ok: true, item } };
+    });
   }
+
+  /** Смена расписания — одна запись: старое не исчезнет при отказе нового. */
+  const replaceWhere = (match, input) => typeof match === "function" ? add(input, match) : Promise.resolve({ ok: false, code: "invalid" });
 
   /** Напоминания человека по порядку срока: номера в списке — по этому порядку. */
   async function list(userId) {
@@ -318,66 +362,58 @@ export function createReminders({ store = null, now = () => Date.now() } = {}) {
 
   /** Отменить по номеру из списка (с единицы) или все разом. */
   async function cancel(userId, index = null) {
-    const state = await read();
-    const mine = state.items.filter(item => String(item.userId) === String(userId)).sort((a, b) => a.at - b.at);
-    const gone = index == null ? mine : mine.slice(Number(index) - 1, Number(index));
-    if (!gone.length) return { ok: false, code: "no_such_reminder", count: mine.length };
-    const ids = new Set(gone.map(item => item.id));
-    if (!await write({ ...state, items: state.items.filter(item => !ids.has(item.id)) })) return { ok: false, code: "storage_unavailable" };
-    return { ok: true, removed: gone, count: mine.length - gone.length };
+    return change(state => {
+      const mine = state.items.filter(item => String(item.userId) === String(userId)).sort((a, b) => a.at - b.at);
+      const gone = index == null ? mine : mine.slice(Number(index) - 1, Number(index));
+      if (!gone.length) return { result: { ok: false, code: "no_such_reminder", count: mine.length } };
+      const ids = new Set(gone.map(item => item.id));
+      return { state: { ...state, items: state.items.filter(item => !ids.has(item.id)) }, result: { ok: true, removed: gone, count: mine.length - gone.length } };
+    });
   }
 
-  /**
-   * Чей срок пришёл. База читается не на каждое обновление: изолят помнит
-   * ближайший срок и заглядывает в неё раз в минуту — вдруг напоминание
-   * поставили через другой изолят.
-   */
+  /** Ближайший срок кешируется не больше минуты: другой изолят мог добавить запись. */
   async function due({ limit = 5 } = {}) {
     if (readAt && now() < nextDue && now() - readAt < 60_000) return [];
     const state = await read();
     return state.items.filter(item => Number(item.at) <= now()).sort((a, b) => a.at - b.at).slice(0, limit);
   }
 
-  /**
-   * Напоминание ушло — убрать; не ушло — попробовать ещё дважды. Повторяющееся
-   * не убирается, а переносится на следующий срок: пропущенные дни не
-   * навёрстываются пачкой.
-   */
+  /** Доставлено — убрать/перенести повтор; три неудачи — пропустить срок. */
   async function settle(id, delivered) {
-    const state = await read();
-    const item = state.items.find(entry => entry.id === id);
-    if (!item) return { ok: true, dropped: false };
-    const tries = Number(item.tries ?? 0) + 1;
-    const drop = delivered || tries >= 3;
-    // Три срока подряд не дошли (человек закрыл личку) — повтор снимается сам.
-    const misses = delivered ? 0 : Number(item.misses ?? 0) + (drop ? 1 : 0);
-    const next = drop && item.repeat?.kind && misses < 3 ? nextOccurrence({ at: item.at, repeat: item.repeat, zone: item.zone || "UTC" }, Math.max(now(), Number(item.at))) : null;
-    const items = next ? state.items.map(entry => entry.id === id ? { ...entry, at: next, tries: 0, misses } : entry)
-      : drop ? state.items.filter(entry => entry.id !== id)
-        : state.items.map(entry => entry.id === id ? { ...entry, tries } : entry);
-    await write({ ...state, items });
-    return { ok: true, dropped: drop && !delivered, next };
+    return change(state => {
+      const item = state.items.find(entry => entry.id === id);
+      if (!item) return { result: { ok: true, dropped: false } };
+      const tries = Number(item.tries ?? 0) + 1;
+      const drop = delivered || tries >= 3;
+      const misses = delivered ? 0 : Number(item.misses ?? 0) + (drop ? 1 : 0);
+      const next = drop && item.repeat?.kind && misses < 3 ? nextOccurrence({ at: item.at, repeat: item.repeat, zone: item.zone || "UTC" }, Math.max(now(), Number(item.at))) : null;
+      const items = next ? state.items.map(entry => entry.id === id ? { ...entry, at: next, tries: 0, misses } : entry)
+        : drop ? state.items.filter(entry => entry.id !== id)
+          : state.items.map(entry => entry.id === id ? { ...entry, tries } : entry);
+      return { state: { ...state, items }, result: { ok: true, dropped: drop && !delivered, next } };
+    });
   }
 
   async function size() {
     return (await read()).items.length;
   }
 
-  /**
-   * Убрать всё, что подходит под условие: рассылку чата, напоминание
-   * привычки. Возвращает убранное — по нему видно, было ли что убирать.
-   */
+  /** Убрать подходящее: рассылку чата, напоминание привычки. */
   async function dropWhere(match) {
-    const state = await read();
-    const gone = state.items.filter(item => { try { return Boolean(match(item)); } catch { return false; } });
-    if (!gone.length) return { ok: true, removed: [] };
-    const ids = new Set(gone.map(item => item.id));
-    if (!await write({ ...state, items: state.items.filter(item => !ids.has(item.id)) })) return { ok: false, code: "storage_unavailable", removed: [] };
-    return { ok: true, removed: gone };
+    const result = await change(state => {
+      const gone = state.items.filter(item => Boolean(match(item)));
+      if (!gone.length) return { result: { ok: true, removed: [] } };
+      const ids = new Set(gone.map(item => item.id));
+      return { state: { ...state, items: state.items.filter(item => !ids.has(item.id)) }, result: { ok: true, removed: gone } };
+    });
+    return result.ok ? result : { ...result, removed: [] };
   }
 
-  /** «Удали всё обо мне» касается и напоминаний. */
-  const wipe = (userId) => cancel(userId, null).then(() => ({ ok: true })).catch(() => ({ ok: false }));
+  /** «Удали всё обо мне»: подтверждать только реальное удаление/отсутствие. */
+  const wipe = async userId => {
+    const result = await cancel(userId);
+    return result.ok || result.code === "no_such_reminder" ? { ok: true } : result;
+  };
 
-  return Object.freeze({ add, list, cancel, due, settle, size, wipe, dropWhere });
+  return Object.freeze({ add, replaceWhere, list, cancel, due, settle, size, wipe, dropWhere });
 }

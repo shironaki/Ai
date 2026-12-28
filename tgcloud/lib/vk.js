@@ -47,6 +47,37 @@ export function partsOf(text, limit = 3900) {
 }
 
 /**
+ * Где она есть (0.75.1). Владелец: «спросит человек, где ты ещё обитаешь, или же есть ли ты в других соц сетях — а она
+ * даст ссылку для перехода к боту в ВК». Ссылку она умеет собрать сама, а вот **адрес сообщества** знает только
+ * телефон: он в `VK_GROUP` (номер) и в коротком имени — короткое имя и есть адрес.
+ *
+ * `VK_SCREEN` — короткое имя сообщества без `@` («angelfredoom»): из него выходит `https://vk.me/<имя>`, ссылка на
+ * личный разговор с Аи в ВК. Номер сообщества в ссылку не годится — `vk.me/club123` в браузере откроет сообщество,
+ * но не диалог. Пусто или мусор — ссылки нет, и сердце честно говорит, чего не хватает.
+ *
+ * 0.75.2: владелец дал адрес целиком — `https://vk.ru/angelfredoom`. Поэтому принимается и адрес: хвост после
+ * `vk.ru/` (и старого `vk.com/`) — это и есть короткое имя, а `?w=…`, `@` и слэш в конце отбрасываются. Чат
+ * приложения ВК присылает ссылки в виде `vk.me/join/…` — такой хвост коротким именем не считается: в нём три
+ * части через слэш, а имя одно.
+ */
+export function vkScreen(value) {
+  const raw = String(value ?? "").trim();
+  const tail = raw.replace(/^https?:\/\//u, "").replace(/^(?:www\.|m\.)?vk\.(?:ru|com)\/?/iu, "").replace(/[?#].*$/u, "").replace(/\/+$/u, "").replace(/^@/u, "");
+  const name = tail || raw.replace(/^@/u, "");
+  return /^[A-Za-z0-9._]{3,64}$/u.test(name) ? name : "";
+}
+
+/**
+ * Ссылка «написать ей в ВК» и ссылка «где она есть». Пусто — если короткого имени нет.
+ * 0.75.2: адрес собирается на `vk.ru` — так владелец назвал его сам; `vk.me` по-прежнему открывается, но
+ * показывает адрес `vk.ru`, а не `vk.com`.
+ */
+export const vkChatLink = (screen) => {
+  const name = vkScreen(screen);
+  return name ? `https://vk.ru/${name}` : "";
+};
+
+/**
  * Вложение ВК → поле сообщения Telegram, которое сердце уже понимает (`senseOf` в `heart.js`: photo, video, voice,
  * file, sticker, gif). Неизвестное вложение не выдумывается: тогда это просто сообщение без медиа.
  */
@@ -124,7 +155,7 @@ export function createVk({ token = "", groupId = 0, api = null } = {}) {
       for (const part of parts.length ? parts : [""]) {
         last = await api.send({ access_token: token, peer_id: peer, message: part, random_id: nextId(), ...rest });
       }
-      return { ok: true, messageId: last?.message_id ?? null, parts: Math.max(1, parts.length) };
+      return { ok: true, messageId: Number.isSafeInteger(last) ? last : last?.message_id ?? null, parts: Math.max(1, parts.length) };
     } catch {
       return { ok: false, code: "send_failed" };
     }
@@ -132,6 +163,13 @@ export function createVk({ token = "", groupId = 0, api = null } = {}) {
 
   return {
     heard, answer, partsOf,
+    // Сердце ждёт исключение при отказе, а не {ok:false}: иначе оно удаляло
+    // отложенный вопрос как доставленный. answer для прочих вызовов прежний.
+    sendMessage: async ({ chat_id, text }) => {
+      const result = await answer({ peerId: chat_id, text });
+      if (!result.ok || !Number.isSafeInteger(result.messageId) || result.messageId <= 0) throw Error("VK send unconfirmed");
+      return { message_id: result.messageId };
+    },
     group,
     /** Строка подтверждения Callback API: её ВК ждёт дословно. */
     confirm: (code = "") => String(code ?? ""),

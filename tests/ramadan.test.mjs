@@ -241,7 +241,7 @@ test("хозяин поправляет начало и длину месяца;
   assert.deepEqual([Object.keys(fasts()).sort(), Object.keys(prayers()).sort()], [["5", "7"], ["5", "7"]]);
   await h.onMessage(message("удали всё обо мне"), KEY);
   await h.onMessage(message("да, удали всё"), KEY);
-  assert.match(last(), /^Готово: записей, переписки, имени и настроек больше нет\./u);
+  assert.match(last(), /^Готово: мои рабочие записи, переписку, имя и настройки стёрла\./u);
   assert.deepEqual([Object.keys(fasts()), Object.keys(prayers())], [["7"], ["7"]]);
   assert.equal(chats().length, 0, "всё это — без модели");
   await h.onMessage(own("статус"), KEY);

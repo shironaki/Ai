@@ -99,7 +99,7 @@ export const db = {
   async all(query, params = {}) {
     if (!query.includes("FROM kv_state WHERE key LIKE")) return [];
     const prefix = String(params[":prefix"]).replace(/%$/u, "");
-    const rows = [...state.kv.entries()].filter(([key]) => key.startsWith(prefix)).sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, value]) => ({ key, value }));
+    const rows = [...state.kv.entries()].filter(([key]) => key.startsWith(prefix) && (params[":cursor"] == null || key < params[":cursor"])).sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, value]) => ({ key, value }));
     const limit = Number(query.match(/LIMIT (\d+)/u)?.[1]) || rows.length;
     return (query.includes("ORDER BY key DESC") ? rows.reverse() : rows).slice(0, limit);
   },
@@ -150,6 +150,7 @@ export const db = {
       return state.memory.delete(`${params[":chat"]}:${params[":user"]}`);
     }
     if (query.includes("DELETE FROM kv_state")) {
+      if (query.includes("AND value = :before") && state.kv.get(params[":key"]) !== params[":before"]) return touched(0);
       return state.kv.delete(params[":key"]);
     }
     return true;

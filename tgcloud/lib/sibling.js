@@ -30,19 +30,20 @@ export function missingAbilityText({ tool = null, name = "Аи", sister = "Юи"
   const byGroup = ["group", "supergroup"].includes(chatType);
 
   if (reason === "bridge_closed") {
-    return `${name}: ${ability} не входит в мои умения — этим занимается ${sister}, а её здесь нет.`;
+    return `${name}: ${ability} не входит в мои умения — у меня разговор, память, рисунки и комната.`;
   }
   if (reason === "module_disabled") {
-    return `${ability[0].toUpperCase()}${ability.slice(1)} выключено в этом чате. Включить может владелец чата — в настройках у ${sister}.`;
+    return `${ability[0].toUpperCase()}${ability.slice(1)} выключено в этом чате. Включить может владелец чата.`;
   }
+  // Имя помощника в группах, где его действительно зовут по имени, остаётся: это ссылка на живой бот, а не след.
   if (!link) {
     return byGroup
-      ? `${ability[0].toUpperCase()}${ability.slice(1)} умеет ${sister}, но её нет в этом чате. Администратор может её добавить.`
-      : `${ability[0].toUpperCase()}${ability.slice(1)} умеет ${sister}, но её нет в этом чате — добавьте её в группу, и всё заработает.`;
+      ? `${ability[0].toUpperCase()}${ability.slice(1)} — не моё умение. Администратор может подключить того, кто это умеет.`
+      : `${ability[0].toUpperCase()}${ability.slice(1)} — не моё умение: у меня разговор, память, рисунки и комната.`;
   }
   return byGroup
-    ? `${ability[0].toUpperCase()}${ability.slice(1)} умеет ${sister}, но её нет в этом чате. Администратор может добавить: ${link}`
-    : `${ability[0].toUpperCase()}${ability.slice(1)} умеет ${sister} — добавьте её в группу, и всё заработает: ${link}`;
+    ? `${ability[0].toUpperCase()}${ability.slice(1)} — не моё умение. Администратор может подключить того, кто это умеет: ${link}`
+    : `${ability[0].toUpperCase()}${ability.slice(1)} — не моё умение: это делает ${sister}. Подключить: ${link}`;
 }
 
 /** Plain-language names, so the refusal reads like a sentence and not a code. */
@@ -69,9 +70,11 @@ export function toolName(tool) {
  * `/start`, a refusal and a diagnostic cannot disagree with each other.
  */
 export function describeSister({ open = false, tools = [], username = "", sister = "Юи" } = {}) {
-  if (!open) return { here: false, reason: "bridge_closed", text: `${sister} не подключена — работаю одна.` };
-  if (!tools.length) return { here: false, reason: "not_in_chat", text: `${sister} подключена, но в этом чате её нет.` };
-  return { here: true, reason: "ok", text: `${sister} здесь: ${tools.length} ${plural(tools.length, "умение", "умения", "умений")}.` };
+  // В словах о себе второй не называется (0.73.0, сообщение 91: «убрать следы Юи»). «Работаю одна» и «её здесь нет»
+  // человек читает как «меня урезали»; правда при этом простая: способности нет — и вот что вместо неё.
+  if (!open) return { here: false, reason: "bridge_closed", text: "Профили, наказания и игры со ставками — не мои умения: я разговариваю, помню и учусь." };
+  if (!tools.length) return { here: false, reason: "not_in_chat", text: "За этим умением — не я: в этом чате оно не подключено." };
+  return { here: true, reason: "ok", text: `Умения подключены: ${tools.length} ${plural(tools.length, "умение", "умения", "умений")}.` };
 }
 
 export function plural(count, one, few, many) {

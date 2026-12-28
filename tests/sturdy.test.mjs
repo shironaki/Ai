@@ -421,7 +421,7 @@ test("договор сердца и страницы — альбом, пода
 
 test("дверь комнаты вынесена из сердца: списки имён у двери и у сердца совпадают, лишних нет; запас веса сердца назван", async () => {
   const { readFileSync } = await import("node:fs");
-  const { slim } = await import("../scripts/slim.mjs");
+  const { slimCloud } = await import("../scripts/slim.mjs");
   const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
   const door = read("tgcloud/lib/roomdoor.js"), heartCode = read("tgcloud/lib/heart.js");
   const list = (text) => text.split(",").map(name => name.trim()).filter(Boolean);
@@ -435,6 +435,6 @@ test("дверь комнаты вынесена из сердца: списки
   assert.match(heartCode, /import \{ createRoomDoor \} from "\.\/roomdoor\.js";/u);
   // Запас сердца до предела веса модуля — не меньше двадцати килобайт: меньше — выносить следующую часть комнаты
   // (`roomWords`, `herState`, `herStep`) до выпуска, а не после (сообщение 49: запас оказался три килобайта).
-  const weight = Buffer.byteLength(slim(heartCode));
+  const weight = Buffer.byteLength(slimCloud(heartCode));
   assert.ok(weight < 620_000, `heart.js после облегчения — ${weight} байт: до предела в 640 000 осталось меньше двадцати килобайт`);
 });

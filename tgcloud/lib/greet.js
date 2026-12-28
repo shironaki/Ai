@@ -58,7 +58,10 @@ export function parseGreet(text) {
  * по фаджру; так по умолчанию, пока хозяин сам не назвал час («в 7:30»).
  */
 export function greetSettings(saved = null) {
-  const valid = (value) => /^\d{2}:\d{2}$/u.test(String(value ?? ""));
+  // 0.76.4, найдено при проверке краёв: формат `\d{2}:\d{2}` пропускал «12:60» и «99:99» — из них выходила минута
+  // вне суток (`bedMinute(12, 60)` = 780), и её вечер прижимался к девяти вместо половины двенадцатого. Часы — до 23,
+  // минуты — до 59.
+  const valid = (value) => /^(?:[01]\d|2[0-3]):[0-5]\d$/u.test(String(value ?? ""));
   const time = (value, fallback) => (valid(value) ? String(value) : fallback);
   const byFajr = saved?.by === "fajr" || (saved?.by !== "clock" && !valid(saved?.morning));
   return {

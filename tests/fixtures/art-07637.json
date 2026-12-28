@@ -1,0 +1,39 @@
+{
+  "base": "0.76.36",
+  "turns": [
+    {
+      "pose": "home-tired2",
+      "frame": "home-tired2c",
+      "side": "l",
+      "axis": 0.518,
+      "difference": 3.11,
+      "original": {
+        "w": "023849c38925e2af028a2eb4e1dc41afd7dc7a238195c1c2ae00438d1dae00e1",
+        "h": "bdc5d8a48c23897906b09a9a3680bd2e9c8b3121edbda36f949800f0959c8d55",
+        "cx": "f27e1dced63b439ac80cd6057fca147de00f25789ae497a691252fea1001b4d5",
+        "blink": "a189017c2a851136c1487fdae31846ee849fff2df308d2b58e084ab376dc3bbe",
+        "smile": "e6d10fb105d1503fb5cda9b085f958de5617199cb9cfebf778f48fe0cabd9b23",
+        "lookr": "c0c5338697c08b1ac053aaa58bf14182270dea05f96e84c142be8ff34fe27287",
+        "src": "f68ee061c990677469e1e89ab886179024b9477cb461332d59690fe1e12c6820"
+      },
+      "hash": "2a0c14bc8564895edd169a9300cd05e6e3692db06e86e53b52fec47f17c15780"
+    },
+    {
+      "pose": "home-jealous",
+      "frame": "home-jealousc",
+      "side": "l",
+      "axis": 0.48,
+      "difference": 2.12,
+      "original": {
+        "w": "023849c38925e2af028a2eb4e1dc41afd7dc7a238195c1c2ae00438d1dae00e1",
+        "h": "bdc5d8a48c23897906b09a9a3680bd2e9c8b3121edbda36f949800f0959c8d55",
+        "cx": "b02be3479e533da879b276dc25abf377130106cc259871045db59e0904fc5b37",
+        "blink": "00098d048d5c6faabc1759e3ce8d9ad4991e6a8993db79bce5a23c7af6baf25b",
+        "smile": "26df9fc4c347e5bc7c44abd8d9983f6d29663e7591d953d931cf22f5693c9c8e",
+        "lookr": "2ca3180ebd68e69a77a00d684eaecebb74bfe3a2e483c0f6335f609879c5f8ad",
+        "src": "5ec74a41c82c2e665a573ab6ad7a95440bc6bfa22d47f24df3f9c5f41e18549f"
+      },
+      "hash": "138d6a71e96bc9ac673af383661a730fee01a6e28827726121e0d79adae0046c"
+    }
+  ]
+}

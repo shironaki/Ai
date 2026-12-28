@@ -24,6 +24,8 @@ test("разбор: учить, показать, забыть, «что ты н
     "забудь фразу 2": { drop: 2 }, "разучи фразу «привет медвед»": { drop: "привет медвед" },
     "что ты не поняла?": { unheard: true }, "чего не хватает в словаре": { unheard: true }, "непонятые фразы": { unheard: true },
     "забудь непонятое": { unheardClear: true },
+    // 0.74.0: латиница — граница без двоеточия, урок принимается сразу (письмо 92, «kandey sen»).
+    "на kandey sen отвечай привет": { add: { when: "kandey sen", say: "привет" } },
   };
   for (const [said, want] of Object.entries(cases)) assert.deepEqual(parseTeach(said), want, said);
   for (const said of ["привет", "на что ты отвечаешь", "что ты не поняла в этой задаче", "забудь это", "отвечай быстрее", "когда придёт лето, скажи"]) assert.equal(parseTeach(said), null, said);

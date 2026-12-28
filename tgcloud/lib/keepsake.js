@@ -86,14 +86,20 @@ export function ownThings(day, minute = 1440) {
 /**
  * Когда Байт приносит добычу: раз в три дня (в среднем), на четверть часа, вечером — к ней, пока она не спит. Тоже
  * считается из даты: то же при повторном заходе и в чате. `null` — сегодня не приносит.
+ * `hours` (0.76.2, хвост): вечер по часам человека, как у `eventFor` — назвал он час сна, и вечер сдвинулся вместе
+ * с ним; без часов — как раньше.
  */
-export function catGift(day) {
+export function catGift(day, hours = {}) {
   const seed = hashOf(`gift:${String(day).slice(0, 10)}`);
   if (seed % 3 !== 0) return null;
-  const stage = dayPlan(String(day).slice(0, 10)).find(item => item.name === "вечер");
+  const stage = dayPlan(String(day).slice(0, 10), hours ?? {}).find(item => item.name === "вечер");
   if (!stage) return null;
   const from = Math.floor(stage.from) + 20 + ((seed >>> 4) % 90);
-  return { from, to: from + 15 };
+  // Вечер по его часам может стать короче (0.76.2): назвал сон в 20:30 — и «вечер» кончается раньше. Добыча
+  // ложится в свой эпизод, а если вечер уже кончился до неё — сегодня Байт ничего не приносит: она спит.
+  const to = Math.min(from + 15, Math.floor(stage.to));
+  if (from >= to) return null;
+  return { from, to };
 }
 
 // ── альбом ───────────────────────────────────────────────────────────────────

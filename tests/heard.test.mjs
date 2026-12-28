@@ -293,7 +293,7 @@ test("статус: заминка рисования — с днём («вче�
 test("статус: «Сбои» — то, что было до публикации этой сборки, названо отдельно, а не стоит как свежее", async () => {
   reset();
   const { h } = withSister({ alive: false });
-  await h.onMessage(message("статус", { id: OWNER }), KEY);
+  await h.onMessage(message("/aidiag", { id: OWNER }), KEY);
   assert.match(lineOf(status(), "Сбои:"), /^Сбои: нет · к сведению: Мост — .+ \(\d\d:\d\d\)$/u);
   // Та же запись, но сборка объявилась позже неё.
   sdk().kv.set("heart:build", JSON.stringify({ build: BUILD, at: Date.now() + 1 }));

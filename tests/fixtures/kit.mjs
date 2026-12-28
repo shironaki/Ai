@@ -24,6 +24,9 @@ export const BASE = {
   ABILITIES_CHANNEL_ID: "",
   ABILITIES_SECRET: "",
   NAME: "Аи",
+  // Переход между площадками (0.75.0): ключ, которым шифруется паспорт. В общих тестах он есть — иначе ни один
+  // сценарий перехода не пройдёт; свой тест без ключа проверяет отказ.
+  HANDOFF_KEY: "handoff-test-key-0123456789abcdef0123",
   SISTER_NAME: "Юи",
   SISTER_BOT_USERNAME: "",
   // Вести владельцу проверяются там, где они нужны; иначе каждый тест
@@ -85,7 +88,9 @@ export const hers = (text = "ответ", id = 50) => ({ message_id: id, from: {
  * и от скорости устройства зависеть не должны. Нужны идущие часы — передать свои.
  */
 export function heart(overrides = {}, options = {}) {
-  return createHeart({ db: sdkDb, api: sdkApi, fetchImpl: sdkFetch, InputFile, config: { ...BASE, ...overrides }, wall: () => 0, ...options });
+  // Вопрос о поле при знакомстве (0.73.0) в общих тестах выключен: он добавляет строку к приветствию, и тесты
+  // знакомства начали бы проверять не то, о чём они. Свой тест спрашивает его явно — `{ genderAsk: true }`.
+  return createHeart({ db: sdkDb, api: sdkApi, fetchImpl: sdkFetch, InputFile, config: { ...BASE, ...overrides }, wall: () => 0, genderAsk: false, ...options });
 }
 
 /** Тело запроса к провайдеру и системная подсказка в нём. */

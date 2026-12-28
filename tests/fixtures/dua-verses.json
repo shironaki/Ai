@@ -1,0 +1,19 @@
+{
+  "source": "https://github.com/risan/quran-json/blob/0df59b5888c8c6ba5d4524fcc8206ca5cdf8e0cd/data/tanzil/simple-clean.json",
+  "attribution": "Tanzil Project, https://tanzil.net; Quran text, verse excerpts used for verification.",
+  "retrieved": "2026-11-11",
+  "verses": [
+    {
+      "reference": "2:201",
+      "arabic": "ومنهم من يقول ربنا آتنا في الدنيا حسنة وفي الآخرة حسنة وقنا عذاب النار"
+    },
+    {
+      "reference": "20:114",
+      "arabic": "فتعالى الله الملك الحق ولا تعجل بالقرآن من قبل أن يقضى إليك وحيه وقل رب زدني علما"
+    },
+    {
+      "reference": "2:250",
+      "arabic": "ولما برزوا لجالوت وجنوده قالوا ربنا أفرغ علينا صبرا وثبت أقدامنا وانصرنا على القوم الكافرين"
+    }
+  ]
+}
